@@ -63,6 +63,7 @@ func (p Package) validate(arch string) error {
 }
 
 func (p Package) checkDependencies(spec recipe.Package) error {
+	spec = spec.ForArch(p.Architecture)
 	if p.Depends != spec.Depends || p.PreDepends != spec.PreDepends {
 		return fmt.Errorf("%s: undeclared or changed dependencies (Depends %q, Pre-Depends %q), review the recipe", p.Name, p.Depends, p.PreDepends)
 	}

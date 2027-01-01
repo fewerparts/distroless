@@ -47,10 +47,13 @@ func inventoryExpectation(arch string, data []byte) (oci.Expected, error) {
 		} else if err != nil {
 			return expected, err
 		}
-		if r.Platform != h.Platform || r.Layer != 0 || r.Origin.Rule == "" {
+		if r.Platform != h.Platform || r.Layer < 0 || r.Layer >= 4 || r.Layer > len(expected.Entries) || r.Layer < len(expected.Entries)-1 || r.Origin.Rule == "" {
 			return expected, fmt.Errorf("invalid inventory origin or layer for %s", r.Path)
 		}
-		expected.Entries = append(expected.Entries, r.Entry)
+		if r.Layer == len(expected.Entries) {
+			expected.Entries = append(expected.Entries, nil)
+		}
+		expected.Entries[r.Layer] = append(expected.Entries[r.Layer], r.Entry)
 	}
 	if limited.N <= 0 || len(expected.Entries) == 0 {
 		return expected, errors.New("oversized or empty inventory")
@@ -124,7 +127,7 @@ func gate(c *candidate.Candidate, files Files, policy scan.Policy, budgets map[s
 		if native.Runtime == nil || native.Checks["runtime"] != "pass" || native.Runtime.Fixture.Validate() != nil || native.Runtime.TrustedRoots < 1 {
 			return fmt.Errorf("%s has no successful native test", p.Platform)
 		}
-		if err := native.Runtime.Validate(arch); err != nil {
+		if err := native.Runtime.ValidateFor(c.Summary.Image, arch); err != nil {
 			return err
 		}
 		if err := budgets[arch].Check(p.Stats); err != nil {

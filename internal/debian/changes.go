@@ -6,9 +6,23 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/fewerparts/distroless/internal/recipe"
 )
 
-func reportChanges(out io.Writer, image string, before, after lock) {
+func ChangedPackages(arch string, old, current []byte) ([]string, error) {
+	before, err := decodeLock(arch, old)
+	if err != nil {
+		return nil, err
+	}
+	after, err := decodeLock(arch, current)
+	if err != nil {
+		return nil, err
+	}
+	return changes(before, after, io.Discard), nil
+}
+
+func changes(before, after lock, out io.Writer) []string {
 	old, next := make(map[string]Package), make(map[string]Package)
 	for _, p := range before.Packages {
 		old[p.Name] = p
@@ -18,17 +32,26 @@ func reportChanges(out io.Writer, image string, before, after lock) {
 	}
 	names := slices.AppendSeq(slices.Collect(maps.Keys(old)), maps.Keys(next))
 	slices.Sort(names)
-	changed := false
+	var changed []string
 	for _, name := range slices.Compact(names) {
 		a, b := old[name], next[name]
 		if a == b {
 			continue
 		}
-		changed = true
+		changed = append(changed, name)
 		fmt.Fprintf(out, "  %s: %s\n", name, DescribeChange(a, b))
 	}
-	if changed {
-		fmt.Fprintf(out, "  affected image: %s (linux/%s)\n", image, after.Architecture)
+	return changed
+}
+
+func reportChanges(out io.Writer, before, after lock) {
+	changed := changes(before, after, out)
+	if len(changed) > 0 {
+		first := len(recipe.Images)
+		for _, name := range changed {
+			first = min(first, max(recipe.PackageLayer(name), 0))
+		}
+		fmt.Fprintf(out, "  affected images: %s (linux/%s)\n", strings.Join(recipe.Images[first:], ", "), after.Architecture)
 	} else {
 		fmt.Fprintln(out, "  no package changes")
 	}

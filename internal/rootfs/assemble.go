@@ -42,8 +42,12 @@ func (t tree) add(n node) error {
 		return fmt.Errorf("unexpected path collision at %s", n.Path)
 	}
 	if n.Type == "file" {
-		if n.Mode != 0o644 || bytes.HasPrefix(n.data, []byte("\x7fELF")) || bytes.HasPrefix(n.data, []byte("#!")) {
-			return fmt.Errorf("%s: executable or unsafe mode in static image", n.Path)
+		if isLibrary(n) {
+			if n.Mode != 0o644 && !(n.Mode == 0o755 && n.Origin.Package.Name == "libc6" && (path.Base(n.Path) == "libc.so.6" || path.Base(n.Path) == recipe.Linux(n.Origin.Package.Architecture).Loader)) {
+				return fmt.Errorf("%s: unsafe library mode", n.Path)
+			}
+		} else if n.Mode != 0o644 || bytes.HasPrefix(n.data, []byte("\x7fELF")) || bytes.HasPrefix(n.data, []byte("#!")) {
+			return fmt.Errorf("%s: unexpected executable or unsafe mode", n.Path)
 		}
 		n.Size = int64(len(n.data))
 	}
@@ -71,15 +75,23 @@ func (t tree) parents() error {
 	return inventory.CheckLinks(entries)
 }
 
-func Assemble(req Request) (Archive, error) {
-	t, err := plan(req)
+func Assemble(req Request) ([]Archive, error) {
+	layers, err := plan(req)
 	if err != nil {
-		return Archive{}, err
+		return nil, err
 	}
-	return t.write(true)
+	var result []Archive
+	for _, layer := range layers {
+		archive, err := layer.write(true)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, archive)
+	}
+	return result, nil
 }
 
-func plan(req Request) (tree, error) {
+func plan(req Request) ([]tree, error) {
 	r, err := recipe.Decode(bytes.NewReader(req.Recipe))
 	if err != nil {
 		return nil, err
@@ -88,37 +100,78 @@ func plan(req Request) (tree, error) {
 	if !slices.Contains(r.Platforms, "linux/"+target.Architecture) || len(r.Packages) != len(target.Archives) {
 		return nil, errors.New("target or package count disagrees with recipe")
 	}
-	t := make(tree)
-	var roots []node
-	for _, spec := range r.Packages {
-		i := slices.IndexFunc(target.Archives, func(a debian.Archive) bool { return a.Name == spec.Name })
-		if i < 0 {
-			return nil, fmt.Errorf("missing archive %s", spec.Name)
+	var layers []tree
+	current := make(tree)
+	for i := range recipe.Layers(r.Name) {
+		next := maps.Clone(current)
+		var roots []node
+		for _, spec := range r.Packages {
+			if recipe.PackageLayer(spec.Name) != i {
+				continue
+			}
+			if err := next.unpack(target, spec.ForArch(target.Architecture), r.Files, &roots); err != nil {
+				return nil, fmt.Errorf("%s: %w", spec.Name, err)
+			}
 		}
-		a := target.Archives[i]
-		if a.Architecture != "all" && a.Architecture != target.Architecture {
-			return nil, fmt.Errorf("%s: wrong package architecture %s", spec.Name, a.Architecture)
+		if i == 0 {
+			if err := next.generate(r, roots); err != nil {
+				return nil, err
+			}
 		}
-		if int64(len(a.Data)) != a.Size || inventory.Hash(a.Data) != a.SHA256 {
-			return nil, fmt.Errorf("%s: archive differs from verified input", spec.Name)
+		if i == 1 {
+			if err := next.loaderLinks(target.Architecture); err != nil {
+				return nil, err
+			}
 		}
-		pkg, err := deb.Load(bytes.NewReader(a.Data), a.Filename)
-		if err != nil {
+		if i == 2 {
+			const bundle = "/etc/ssl/certs/ca-certificates.crt"
+			name := "/usr/lib/ssl/cert.pem"
+			origin := generated("openssl-trust", name, inventory.Input{Path: bundle, SHA256: inventory.Hash(next[bundle].data)})
+			if err := next.add(node{Entry: inventory.Entry{Path: name, Type: "symlink", Mode: 0o777, Target: "../../.." + bundle, Origin: origin}}); err != nil {
+				return nil, err
+			}
+		}
+		if err := next.parents(); err != nil {
 			return nil, err
 		}
-		err = t.selectPackage(pkg.Data, a.Package, spec, r.Files, &roots)
-		pkg.Close()
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", spec.Name, err)
+		if i > 0 {
+			if err := next.checkLibraries(target.Architecture); err != nil {
+				return nil, err
+			}
 		}
+		layer := make(tree)
+		for name, n := range next {
+			if _, ok := current[name]; !ok {
+				layer[name] = n
+				for parent := path.Dir(name); parent != "/"; parent = path.Dir(parent) {
+					layer[parent] = next[parent]
+				}
+			}
+		}
+		layers = append(layers, layer)
+		current = next
 	}
-	if err := t.generate(r, roots); err != nil {
-		return nil, err
+	return layers, nil
+}
+
+func (t tree) unpack(target debian.Target, spec recipe.Package, files []recipe.Entry, roots *[]node) error {
+	i := slices.IndexFunc(target.Archives, func(a debian.Archive) bool { return a.Name == spec.Name })
+	if i < 0 {
+		return errors.New("missing archive")
 	}
-	if err := t.parents(); err != nil {
-		return nil, err
+	a := target.Archives[i]
+	if a.Architecture != "all" && a.Architecture != target.Architecture {
+		return fmt.Errorf("wrong package architecture %s", a.Architecture)
 	}
-	return t, nil
+	if int64(len(a.Data)) != a.Size || inventory.Hash(a.Data) != a.SHA256 {
+		return errors.New("archive differs from verified input")
+	}
+	pkg, err := deb.Load(bytes.NewReader(a.Data), a.Filename)
+	if err != nil {
+		return err
+	}
+	defer pkg.Close()
+	return t.selectPackage(pkg.Data, a.Package, spec, files, roots)
 }
 
 func (t tree) selectPackage(reader *tar.Reader, p debian.Package, spec recipe.Package, files []recipe.Entry, roots *[]node) error {

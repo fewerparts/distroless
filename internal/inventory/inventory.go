@@ -51,6 +51,8 @@ type Result struct {
 	Data    []byte
 }
 
+func SameDirectory(a, b Entry) bool { return a.Type == "directory" && reflect.DeepEqual(a, b) }
+
 func Verify(header Header, layers []Layer) (Result, error) {
 	var result Result
 	if len(layers) == 0 {
@@ -70,7 +72,7 @@ func Verify(header Header, layers []Layer) (Result, error) {
 		result.Stats.Compressed += int64(len(l.Data))
 		result.Stats.Uncompressed += size
 		for _, e := range ordered {
-			if _, exists := final[e.Path]; exists {
+			if old, exists := final[e.Path]; exists && !SameDirectory(old, e) {
 				return result, fmt.Errorf("unexpected replacement of %s", e.Path)
 			}
 			if e.Type == "hardlink" && final[e.Target].Type != "file" {

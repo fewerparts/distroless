@@ -1,10 +1,14 @@
-# Verifying static
+# Verifying the image family
 
 Run from the repository root with the [local build prerequisites](../build/README.md).
 Allow a few extra GB for the scanners and vulnerability database. A cold
-`make check` downloads the tools, authenticated Debian inputs, database and
+`make check-family` downloads the tools, authenticated Debian inputs, database and
 pinned reference. No registry credentials are needed. The individual commands
-let you keep the reference comparison separate.
+let you keep the reference comparison separate. The examples default to
+`static`. Set `IMAGE=base-nossl`, `IMAGE=base` or `IMAGE=cc` for the dynamic
+[runtime contracts](family.md). Their evidence goes to `out/<image>/`.
+Run `make check-family` to verify every image, recheck shared layers,
+exercise the private gates in memory and compare the static reference.
 
 ```sh
 make tools fetch scan-tools
@@ -65,7 +69,7 @@ The comparison checks the earlier inventory digest and header against its
 report. Use a trusted local copy. It summarizes package versions, sources,
 archive changes, path additions, removals, changes to content, links or
 permissions, and the five largest changed files. Without a previous report,
-the first inventory counts as added and sizes are compared with Phase 3.
+the first inventory counts as added and sizes are compared with the reviewed baseline for that image.
 
 [Size budgets](../policy/static.toml) cover runtime layer bytes per platform,
 excluding the index, configs, attestations and sidecars. Both Phase 3 images
@@ -81,7 +85,7 @@ budget changes alongside the corresponding package and path deltas.
   must match byte for byte, including generator inputs.
 * Two new BuildKit daemons have independent empty layer caches. Both use the
   same authenticated inputs and pinned tools. The platform manifest, config,
-  compressed layer, uncompressed layer digest and inventory must match the
+  ordered compressed and uncompressed layer digests and inventory must match the
   candidate. BuildKit invocation metadata varies, so the report preserves
   provenance and enclosing index digests for each build separately.
 * [Trivy](https://github.com/aquasecurity/trivy/releases/tag/v0.77.0) and

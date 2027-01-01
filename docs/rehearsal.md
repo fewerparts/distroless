@@ -21,9 +21,9 @@ records are public. Only use inputs suitable for public disclosure.
 ## Exercise the release path
 
 Use a UTC date and a daily sequence starting at 1. Record the index and
-both platform digests from each publish job. Wait for the entire run to
-pass before dispatching the next one. These example tags assume both
-releases occur on 2027-01-01.
+both platform digests from each publish job. Wait for a run to finish before
+dispatching another for the same image. These examples use the tags from
+the 2027-01-01 rehearsal. Choose fresh tags for new releases.
 
 | Mode | Image | Tag | Expected rolling digest | Result |
 | --- | --- | --- | --- | --- |
@@ -35,11 +35,54 @@ The seed uses the authenticated 2026-11-01 snapshot in a disposable checkout.
 The next snapshot updates `base-files` from `13.8+deb13u7` to `13.8+deb13u8`
 on each platform. The static upgrade must advance a package on each platform
 without any downgrade. A rollback skips staging, building and signing.
+For `base-nossl`, `base` and `cc`, dispatch `release` with `expected=none`
+and the first available dated tag in each package. Record both native
+checks per image. Use the current locked `static` dated release for shared
+layer comparisons even when the rolling tag has been restored to the seed.
+
 The usage job reports the elapsed interval and sum of completed runner seconds
 excluding itself. The publish job records the unique compressed blobs plus
 manifests, evidence and index bytes for one release. GHCR may deduplicate
 content across releases. These measurements exclude candidates and billing
 rounding.
+
+## Static rehearsal results
+
+On 2027-01-01, the two releases and rollback passed on native Linux amd64
+and arm64. Each run checked the dated tag and digest before moving `debian13`,
+then checked all three references on both platforms. Anonymous reads failed
+for the private images and their evidence. Index values below are SHA-256
+prefixes. Each linked run records the full digests.
+
+| Run | Target tag | Index | Elapsed | Runner seconds | OCI bytes |
+| --- | --- | --- | ---: | ---: | ---: |
+| [Seed](https://github.com/fewerparts/distroless/actions/runs/53099039015) | `debian13-20270101.1` | `be068b0b974f` | 8m 42s | 696 | 1,993,483 |
+| [Upgrade](https://github.com/fewerparts/distroless/actions/runs/53100020857) | `debian13-20270101.2` | `69b4caedb32b` | 8m 37s | 684 | 1,993,461 |
+| [Rollback](https://github.com/fewerparts/distroless/actions/runs/53101028610) | `debian13-20270101.1` | `be068b0b974f` | 3m 25s | 290 | 1,993,483 |
+
+The upgrade changed only `base-files` on both platforms. Rollback restored
+the first index, both original manifests and the same signed evidence.
+Both dated tags stayed in place. The rollback row measures the restored
+content again. It required no new image build or signature.
+
+<details>
+<summary>Full static digests for recovery</summary>
+
+```text
+debian13-20270101.1
+Index    sha256:be068b0b974ffd897eb781e462ed7ad5a31ccd7d1717112939362e575c07d827
+amd64    sha256:7c226a9093aef9c8abcf6f2669a1aed9af2f707c21ce4091db55b5b6ba4cb599
+arm64    sha256:96b7e51f1a958a1e0e8b7b0945915e8c6a699b4d474c8fd8aaf87cef73e15c7f
+Evidence sha256:de1c8a208e37802079431a02ff7405c7ce1f0bb974722a7911fe116331a1303c
+
+debian13-20270101.2
+Index    sha256:69b4caedb32bbacfdd7c88a85b730d2ba1ebd7ba9bdd0af88ce9542390a09d93
+amd64    sha256:d79ad7cfdc196a8d8ce3248ca4c7b05da231f055f40e67273c69a82f8583f862
+arm64    sha256:f87afc4bf0128cc9aab99eb905a3d0e1c4565eeafc42105bda7e7be41457ea94
+Evidence sha256:721d95a44aeac382074c28e22ec713c4f9f02da3da6b2662f22d9d85d40b8c8d
+```
+
+</details>
 
 ## Verification and signing
 

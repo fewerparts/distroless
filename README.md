@@ -2,16 +2,20 @@
 
 Opinionated distroless container images. Simple to use, understand, and rebuild.
 
-Fewer Parts will offer a small set of Debian-based images that run as nonroot
-by default. We’ll publish the build recipe and exact package versions for each
-image so you can inspect its contents and rebuild it locally.
+Build four Debian 13 images for Linux amd64 and arm64. Each starts from
+scratch and runs as nonroot. We publish the recipes, package locks and
+[verification steps](docs/verification.md) here. Images are in private
+release testing.
 
-We verify the [static recipe](images/static.toml) on native Linux
-amd64 and arm64. Each local OCI archive contains both runnable manifests and
-BuildKit provenance by default. Every file traces to a verified package or a
-reviewed generator. The [verification guide](docs/verification.md) covers
-runtime checks, reproducibility and the pinned reference comparison. See the
-[first native measurements](docs/static-results.md) for sizes and inventory costs.
+| Image | Use it for | Local layers | Packages |
+| --- | --- | --- | --- |
+| [static](images/static.toml) | Statically linked binaries needing trust roots, identities and time zones | Data | 6 |
+| [base-nossl](images/base-nossl.toml) | C and cgo applications using glibc | Data, glibc | 7 |
+| [base](images/base.toml) | Applications using OpenSSL 3, zlib and Zstandard | Data, glibc, TLS and compression | 10 |
+| [cc](images/cc.toml) | GNU C++ and OpenMP applications | Data, glibc, TLS and compression, GCC runtime | 14 |
+
+See [the image contracts](docs/family.md) for loader paths, native tests,
+library coverage and size measurements.
 
 ## Quick start
 
@@ -30,18 +34,20 @@ make inspect OFFLINE=1
 
 Find the OCI archive at `out/static/oci.tar`, alongside `build.json` and the
 compressed file inventories. See [local builds](build/README.md) for the
-isolation model and how to inspect a path. Run `make check` for the full CI
-sequence, including a Trivy database download and a separate pinned reference
-comparison. Use `make validate test lint` for
-quick checks without Docker. To work on one target, use
+isolation model and how to inspect a path. Run `make check` to verify one
+image. Use `make check-family` to run the full native CI sequence, including
+a Trivy database download and the separate pinned static reference comparison.
+Use `make validate test lint` for quick checks without Docker. To work on
+one target, use
 
 ```sh
-make build PLATFORM=linux/arm64
+make tools fetch IMAGE=base
+make build IMAGE=base PLATFORM=linux/arm64 OFFLINE=1
 go run ./cmd/distroless validate images/static.toml
 ```
 
 Only `make lock` updates the locks. It uses one snapshot timestamp for both
-platforms and summarizes the changed packages and affected image. See
+platforms and summarizes the changed packages and affected images. See
 [Debian inputs](packages/README.md) for authentication, offline rebuilds,
 and updates, or [contributing](CONTRIBUTING.md) for the recipe schema.
 
@@ -51,21 +57,11 @@ and operating model for one maintainer. Research date: 2026-11-06.
 The [implementation phases](docs/design.md#delivery-order) describe what to
 build first and how to verify each step.
 
-## Image contract
+## Image defaults
 
-| Image | Proposed contents |
-| --- | --- |
-| `static` | Distribution/network/timezone data, identities, directories, NSS configuration, CA trust, package inventory |
-| `base-nossl` | `static` plus glibc and ELF loader |
-| `base` | `static` plus glibc, OpenSSL runtime, and required compression libraries |
-| `cc` | `base` plus GCC/C++ runtime libraries |
-
-Every Debian 13 (`trixie`) image will support both `linux/amd64` and
-`linux/arm64` from the first build. Test each on native hardware in CI.
-Run as UID/GID 65532 by default and support read-only root filesystems.
-Omit shells, package managers, and build tools. The initial catalog has no root
-or debug variants and no `latest` tag. Consider language runtimes only when
-there is clear demand and capacity to maintain them.
+All images run as UID/GID 65532 and support read-only root filesystems.
+They omit shells, package managers, compilers and entrypoints. The catalog
+has no root or debug variants and no `latest` tag.
 
 ## Building from scratch
 
@@ -78,10 +74,10 @@ and timezone data, while `base-nossl` adds the glibc runtime. Our Go tooling
 verifies the packages and checks the selected inputs. During assembly it
 generates assets such as the CA bundle. Each file must trace back to a locked
 package or a reviewed generator.
-See [image construction](docs/design.md#image-construction) for how we will
+See [image construction](docs/design.md#image-construction) for how we
 check this on both architectures.
 
-## Proposed build flow
+## Build flow
 
 ```text
 Authenticated Debian metadata -> committed locks for amd64 and arm64
@@ -113,20 +109,21 @@ make compare
 
 `make verify` inspects the archive, checks size limits, reconciles Trivy and
 Syft with the verified Debian inputs and compares two clean offline rebuilds.
-It runs a static Go fixture on the host architecture. See
+It runs a static Go fixture on the host architecture and dynamic programs where applicable. See
 `out/static/verification.json` for results and pending checks on the other
 architecture. Use `make scan` to refresh scanner results independently.
 
-Only `make compare` and the online `make check` that invokes it fetch the
-[pinned reference](internal/comparison/pull.go). The reference never enters
-image assembly. [Private release rehearsals](docs/rehearsal.md) sign the
+`make compare` fetches the [pinned reference](internal/comparison/pull.go)
+in isolation. Online runs of `make check IMAGE=static` and `make check-family`
+include that step. The reference never enters image assembly.
+[Private release rehearsals](docs/rehearsal.md) sign the
 index, both runnable manifests and the evidence from both native runners.
 Local builds stay unsigned. No public images are available yet.
 
 ## Planned distribution
 
-GitHub Actions will build and test images on GitHub-hosted runners. GitHub
-Container Registry (GHCR) will be the only image registry at launch. GitHub
+GitHub Actions builds and tests images on native GitHub-hosted runners.
+GitHub Container Registry (GHCR) will be the only image registry at launch. GitHub
 Releases will list digests, changes, and instructions for verifying each image.
 
 After publication, pull the current Debian 13 static image with this command.
@@ -141,7 +138,7 @@ same tag will select the matching amd64 or arm64 image automatically. See the
 [GitHub distribution plan](docs/design.md#github-distribution) for versioned
 tags, publication checks, retention, and rollback.
 
-## Proposed repository layout
+## Repository layout
 
 Keep all image definitions, tools, and tests in `github.com/fewerparts/distroless`
 with `main` as the default branch. The suggested local checkout is
@@ -150,23 +147,24 @@ with `main` as the default branch. The suggested local checkout is
 ```text
 images/                       # TOML image recipes
 packages/                     # Debian origins, archive trust, per-platform TOML locks
-rootfs/                       # Reviewed generated assets and filesystem rules
 build/                        # Scratch-based Dockerfiles and pinned build settings
-  static.Dockerfile           # Scratch-only input for the generated Bake matrix
+  *.Dockerfile                # Scratch-only inputs for the generated Bake matrix
 go.mod                        # Go module for project tooling
-cmd/distroless/               # Go CLI entry point
+cmd/distroless/               # Local Go CLI
+cmd/rehearse/                 # Manual private release workflow
 internal/                     # Package locks, assembly, inventory, checks and unit tests
+  rootfs/                     # Reviewed generators and filesystem rules
 Makefile                      # Local and CI command shortcuts
 tests/                        # Filesystem, runtime and compatibility fixtures
 policy/                       # Trust, content rules, size limits, vulnerability exceptions
-.github/workflows/            # Validate, update, release, rescan, health checks
+.github/workflows/            # Native CI and manual private release rehearsals
 docs/design.md                # Current detailed research and design
 SECURITY.md                   # Future reporting channel and support commitments
 LICENSE                       # Apache-2.0 license for project code
 ```
 
-The CLI, recipe, package locks, offline build, verification, tests and native CI
-are present. Release policy and publication will follow in later phases.
+The [vulnerability policy](policy/vulnerabilities.toml) applies to private
+releases. Public distribution and scheduled updates are planned for Phase 7.
 
 ## Maintenance model
 
@@ -188,14 +186,12 @@ for review rules and failure handling. No schedules are installed yet.
 | 2 | Lock Debian packages and report dependency changes for both architectures |
 | 3 | Build both `static` images offline, record file origins and sizes, and export one OCI index |
 | 4 | Independently verify file inventories and layers, measure overhead, and test runtime behavior and reproducibility |
-| 5 | Rehearse a private multi-architecture release with signed inventories, reports, update, and rollback |
-| 6 | Add `base-nossl`, `base`, and `cc` on both architectures |
+| 5 | [Rehearse a private multi-architecture release](docs/rehearsal.md) with signed inventories, reports, update, and rollback |
+| 6 | Add [`base-nossl`, `base`, and `cc`](docs/family.md) on both architectures |
 | 7 | Publish verified images and reports, then automate daily releases of changed images |
 
-The first milestone is a verified multi-architecture `static` image at the
-end of phase 4.
-The [delivery plan](docs/design.md#delivery-order) separates this milestone
-from private release testing and public distribution.
+The [delivery plan](docs/design.md#delivery-order) lists the acceptance
+checks for each phase, including the checks required before public distribution.
 
 ## License
 

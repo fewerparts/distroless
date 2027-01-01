@@ -12,7 +12,7 @@ func main() {
 	var req rootfs.Request
 	err := json.NewDecoder(os.Stdin).Decode(&req)
 	if err == nil {
-		var archive rootfs.Archive
+		var archive []rootfs.Archive
 		archive, err = rootfs.Assemble(req)
 		if err == nil {
 			err = json.NewEncoder(os.Stdout).Encode(archive)

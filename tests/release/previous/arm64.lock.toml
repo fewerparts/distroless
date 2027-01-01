@@ -60,6 +60,89 @@ size = 160720
 sha256 = "c10585ac22c7f617a73d394eea29ba71d0356f350ae973b19043d1b017f80f54"
 
 [[package]]
+name = "gcc-14-base"
+version = "14.2.0-19"
+architecture = "arm64"
+source = "gcc-14"
+source_version = "14.2.0-19"
+suite = "trixie"
+filename = "pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb"
+size = 49444
+sha256 = "34ee90679b018c0e64234747a4c4c0ae6b7f63541115037465a8627c2dfbc594"
+
+[[package]]
+name = "libc6"
+version = "2.41-12+deb13u4"
+architecture = "arm64"
+source = "glibc"
+source_version = "2.41-12+deb13u4"
+depends = "libgcc-s1"
+suite = "trixie"
+filename = "pool/main/g/glibc/libc6_2.41-12+deb13u4_arm64.deb"
+size = 2483572
+sha256 = "8784eda966b189c777a384dac5ce009e8fc9b52d006926c5a013e7fa8aa688cc"
+
+[[package]]
+name = "libgcc-s1"
+version = "14.2.0-19"
+architecture = "arm64"
+source = "gcc-14"
+source_version = "14.2.0-19"
+depends = "gcc-14-base (= 14.2.0-19), libc6 (>= 2.35)"
+suite = "trixie"
+filename = "pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb"
+size = 54104
+sha256 = "1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851"
+
+[[package]]
+name = "libgomp1"
+version = "14.2.0-19"
+architecture = "arm64"
+source = "gcc-14"
+source_version = "14.2.0-19"
+depends = "gcc-14-base (= 14.2.0-19), libc6 (>= 2.38)"
+suite = "trixie"
+filename = "pool/main/g/gcc-14/libgomp1_14.2.0-19_arm64.deb"
+size = 123520
+sha256 = "43e84cb7971d8a4d8870cab6204e998ea4f23ee1339bb0ff556dd881bac82d25"
+
+[[package]]
+name = "libssl3t64"
+version = "3.5.7-1~deb13u3"
+architecture = "arm64"
+source = "openssl"
+source_version = "3.5.7-1~deb13u3"
+depends = "libc6 (>= 2.38), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4), openssl-provider-legacy"
+suite = "trixie-security"
+filename = "pool/updates/main/o/openssl/libssl3t64_3.5.7-1~deb13u3_arm64.deb"
+size = 2770200
+sha256 = "d0681293a160392186c6ef85a165e40603d1628a099936137d24d391bd591f97"
+
+[[package]]
+name = "libstdc++6"
+version = "14.2.0-19"
+architecture = "arm64"
+source = "gcc-14"
+source_version = "14.2.0-19"
+depends = "gcc-14-base (= 14.2.0-19), libc6 (>= 2.38), libgcc-s1 (>= 4.5)"
+suite = "trixie"
+filename = "pool/main/g/gcc-14/libstdc++6_14.2.0-19_arm64.deb"
+size = 637536
+sha256 = "6669b0c52a2e7c6af9adfdabce3ff6e286065cdfbc7b85280862b5f799daebee"
+
+[[package]]
+name = "libzstd1"
+version = "1.5.7+dfsg-1"
+architecture = "arm64"
+source = "libzstd"
+source_version = "1.5.7+dfsg-1"
+depends = "libc6 (>= 2.34)"
+suite = "trixie"
+filename = "pool/main/libz/libzstd/libzstd1_1.5.7+dfsg-1_arm64.deb"
+size = 266052
+sha256 = "924540bd59fdbfa77a0604360efdaca54411a43daf11c7e002a3c64791b67448"
+
+[[package]]
 name = "media-types"
 version = "13.0.0"
 architecture = "all"
@@ -104,3 +187,15 @@ suite = "trixie-updates"
 filename = "pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb"
 size = 186704
 sha256 = "92bb8f5ee8f87e6ee641ec3b24876d2d83b64dd1d7fe864b1cceac4cea7f1549"
+
+[[package]]
+name = "zlib1g"
+version = "1:1.3.dfsg+really1.3.1-1+b1"
+architecture = "arm64"
+source = "zlib"
+source_version = "1:1.3.dfsg+really1.3.1-1"
+depends = "libc6 (>= 2.17)"
+suite = "trixie"
+filename = "pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+b1_arm64.deb"
+size = 85116
+sha256 = "209aa5cf671e97b9eb0410844fa6df4cae2e75b0c72e7802ab6c8ece13e6ddef"

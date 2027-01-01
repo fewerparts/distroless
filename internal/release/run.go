@@ -1,7 +1,6 @@
 package release
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,7 +38,7 @@ func parseRequest() (request, error) {
 		return q, errors.New("invalid workflow run")
 	}
 	q.run = "run-" + id + "-" + attempt
-	if q.image != "static" || !slices.Contains([]string{"seed", "release", "rollback"}, q.mode) {
+	if !slices.Contains(recipe.Images, q.image) || !slices.Contains([]string{"seed", "release", "rollback"}, q.mode) {
 		return q, errors.New("unsupported private rehearsal")
 	}
 	if _, err := dateOrder(q.tag); err != nil {
@@ -70,11 +69,7 @@ func parseDigest(raw string) (digest.Digest, error) {
 
 func (q request) inputs() (candidate.Inputs, error) {
 	var in candidate.Inputs
-	raw, err := os.ReadFile(filepath.Join("images", q.image+".toml"))
-	if err != nil {
-		return in, err
-	}
-	r, err := recipe.Decode(bytes.NewReader(raw))
+	r, raw, err := recipe.Load(filepath.Join("images", q.image+".toml"))
 	if err != nil {
 		return in, err
 	}

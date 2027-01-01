@@ -43,7 +43,7 @@ type previous struct {
 	files    map[string]inventory.Entry
 }
 
-func loadPrevious(dir, arch string, b Budget) (previous, error) {
+func loadPrevious(dir, image, arch string, b Budget) (previous, error) {
 	before := previous{size: oci.Size{Compressed: b.BaselineCompressed, Uncompressed: b.BaselineUncompressed}}
 	if dir == "" {
 		return before, nil
@@ -56,8 +56,8 @@ func loadPrevious(dir, arch string, b Budget) (previous, error) {
 	if err := json.Unmarshal(raw, &report); err != nil {
 		return before, err
 	}
-	if report.Format != 1 || report.Image != "static" || report.Status != "pass" || report.Command != "verify" {
-		return before, errors.New("expected a successful static verification report v1 as baseline")
+	if report.Format != 1 || report.Image != image || report.Status != "pass" || report.Command != "verify" {
+		return before, errors.New("expected a successful verification report v1 for the same image as baseline")
 	}
 	for _, p := range report.Platforms {
 		if p.Platform != "linux/"+arch {
@@ -95,6 +95,9 @@ func readPrevious(p Platform, data []byte) (previous, error) {
 	for _, pkg := range p.Scan.Packages {
 		before.packages[pkg.Name] = debian.Package{Name: pkg.Name, Version: pkg.Version, Architecture: pkg.Arch, Source: pkg.Source, SourceVersion: pkg.SourceVersion}
 	}
+	layers := p.OrderedLayers()
+	last := -1
+	seen := map[string]bool{}
 	for {
 		var r inventory.Record
 		if err := dec.Decode(&r); err == io.EOF {
@@ -102,9 +105,15 @@ func readPrevious(p Platform, data []byte) (previous, error) {
 		} else if err != nil {
 			return before, err
 		}
-		if r.Platform != h.Platform || r.Digest != p.Layer || r.Layer != 0 || r.Path == "" || before.files[r.Path].Path != "" {
+		if r.Layer == last+1 {
+			clear(seen)
+			last = r.Layer
+		}
+		if r.Platform != h.Platform || r.Layer < 0 || r.Layer != last || r.Layer >= len(layers) || r.Digest != layers[r.Layer].Digest || r.Path == "" || seen[r.Path] ||
+			(before.files[r.Path].Path != "" && !inventory.SameDirectory(before.files[r.Path], r.Entry)) {
 			return before, fmt.Errorf("unexpected baseline entry %s", r.Path)
 		}
+		seen[r.Path] = true
 		if pkg := r.Origin.Package; pkg != nil {
 			src := before.packages[pkg.Name]
 			if src.Name != pkg.Name || src.Version != pkg.Version || src.Architecture != pkg.Architecture || (src.SHA256 != "" && src.SHA256 != pkg.ArchiveSHA256) {
@@ -114,6 +123,9 @@ func readPrevious(p Platform, data []byte) (previous, error) {
 			before.packages[pkg.Name] = src
 		}
 		before.files[r.Path] = r.Entry
+	}
+	if last+1 != len(layers) {
+		return before, fmt.Errorf("expected %d baseline layers, got %d", len(layers), last+1)
 	}
 	if stream.N <= 0 || len(before.files) != p.Stats.Paths || p.Stats.Paths == 0 {
 		return before, fmt.Errorf("expected %d baseline paths, got %d", p.Stats.Paths, len(before.files))
@@ -142,7 +154,14 @@ func changes(before previous, target debian.Target, current inventory.Result) Ch
 		delta.Packages[name] = debian.DescribeChange(old, debian.Package{})
 	}
 	files := maps.Clone(before.files)
+	countedDirs := map[string]bool{}
 	for _, r := range current.Records {
+		if r.Type == "directory" {
+			if countedDirs[r.Path] {
+				continue
+			}
+			countedDirs[r.Path] = true
+		}
 		old, ok := files[r.Path]
 		delete(files, r.Path)
 		action := "added"

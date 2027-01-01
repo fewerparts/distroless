@@ -56,6 +56,9 @@ func readLock(arch string) (lock, error) {
 	if err != nil {
 		return lock{}, err
 	}
+	return decodeLock(arch, raw)
+}
+func decodeLock(arch string, raw []byte) (lock, error) {
 	var l lock
 	if _, err := toml.Decode(string(raw), &l); err != nil {
 		return lock{}, err
@@ -171,12 +174,43 @@ func checkReleaseDates(before, after lock) error {
 	return nil
 }
 
+func catalog(r recipe.Recipe) (recipe.Recipe, error) {
+	if r.Name == "cc" {
+		return r, nil
+	}
+	all, _, err := recipe.Load("images/cc.toml")
+	if err != nil {
+		return recipe.Recipe{}, err
+	}
+	for _, pkg := range r.Packages {
+		i := slices.IndexFunc(all.Packages, func(other recipe.Package) bool { return pkg.Name == other.Name })
+		if i < 0 {
+			return recipe.Recipe{}, fmt.Errorf("unknown catalog package %q", pkg.Name)
+		}
+		all.Packages[i] = pkg
+	}
+	return all, nil
+}
+
+func (l lock) forImage(r recipe.Recipe) lock {
+	selected := make(map[string]bool, len(r.Packages))
+	for _, p := range r.Packages {
+		selected[p.Name] = true
+	}
+	l.Packages = slices.DeleteFunc(slices.Clone(l.Packages), func(p Package) bool { return !selected[p.Name] })
+	return l
+}
+
 func Update(r recipe.Recipe, snapshot string, out io.Writer) error {
 	now := time.Now().UTC()
 	if snapshot == "" {
 		snapshot = now.AddDate(0, 0, -1).Format("20060102T000000Z")
 	}
 	stamp, err := parseSnapshot(snapshot)
+	if err != nil {
+		return err
+	}
+	r, err = catalog(r)
 	if err != nil {
 		return err
 	}
@@ -208,12 +242,16 @@ func Update(r recipe.Recipe, snapshot string, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(out, "%s: locked %d packages at %s\n", lockPath(l.Architecture), len(l.Packages), snapshot)
-		reportChanges(out, r.Name, previous[i], l)
+		reportChanges(out, previous[i], l)
 	}
 	return nil
 }
 
 func (c cache) verifyLocks(r recipe.Recipe, platform string, out io.Writer) ([]lock, error) {
+	r, err := catalog(r)
+	if err != nil {
+		return nil, err
+	}
 	pair, err := readPair(r)
 	if err != nil {
 		return nil, err
@@ -268,6 +306,7 @@ func Inputs(r recipe.Recipe, platform string, offline bool, out io.Writer) ([]Ta
 	}
 	var targets []Target
 	for _, l := range locks {
+		l = l.forImage(r)
 		target, err := c.fetch(r, l)
 		if err != nil {
 			return nil, fmt.Errorf("%s linux/%s: %w", r.Name, l.Architecture, err)

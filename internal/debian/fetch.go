@@ -64,7 +64,7 @@ func verifyDeb(data []byte, pkg Package, r recipe.Recipe) error {
 	var paths []string
 	for _, spec := range r.Packages {
 		if spec.Name == pkg.Name {
-			paths = slices.Clone(spec.Paths)
+			paths = spec.ForArch(pkg.Architecture).Paths
 		}
 	}
 	if len(paths) == 0 {

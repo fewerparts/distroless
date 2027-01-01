@@ -19,11 +19,12 @@ import (
 )
 
 type Run struct {
-	Fixture digest.Digest `json:"fixture"`
+	Dynamic map[string]digest.Digest `json:"dynamic,omitempty"`
+	Fixture digest.Digest            `json:"fixture"`
 	Result
 }
 
-func TestImage(ctx context.Context, layout *oci.Layout, img oci.Image) (Run, error) {
+func TestImage(ctx context.Context, layout *oci.Layout, img oci.Image, image string) (Run, error) {
 	var run Run
 	if img.Config.OS != "linux" || img.Config.Architecture != runtime.GOARCH {
 		return run, fmt.Errorf("native linux/%s required, host is %s", img.Config.Architecture, runtime.GOARCH)
@@ -44,7 +45,7 @@ func TestImage(ctx context.Context, layout *oci.Layout, img oci.Image) (Run, err
 		return run, err
 	}
 	run.Fixture = digest.FromBytes(data)
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	docker, err := engine.Open(ctx)
 	if err != nil {
@@ -83,7 +84,13 @@ func TestImage(ctx context.Context, layout *oci.Layout, img oci.Image) (Run, err
 	if err := json.Unmarshal(raw, &run.Result); err != nil {
 		return run, fmt.Errorf("runtime output: %w", err)
 	}
-	return run, run.Validate(img.Config.Architecture)
+	if err := run.Validate(img.Config.Architecture); err != nil {
+		return run, err
+	}
+	if err := run.dynamic(ctx, docker, dir, tag, image, layout, img); err != nil {
+		return run, err
+	}
+	return run, run.ValidateFor(image, img.Config.Architecture)
 }
 
 func CheckLoaded(raw []byte, img oci.Image) error {

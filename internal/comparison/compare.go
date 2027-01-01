@@ -89,7 +89,7 @@ func (r *Report) test(ctx context.Context, dir string, log io.Writer) error {
 		return err
 	}
 	r.Size, r.Layers, r.Config = size, len(img.Manifest.Layers), img.Manifest.Config.Digest
-	run, runtimeErr := probe.TestImage(ctx, layout, img)
+	run, runtimeErr := probe.TestImage(ctx, layout, img, "static")
 	r.Runtime = run
 	scanners, err := scan.Open(ctx, true, log)
 	if err != nil {

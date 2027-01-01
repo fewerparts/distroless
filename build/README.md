@@ -1,8 +1,10 @@
-# Building static
+# Building the image family
 
 Use Go 1.26 or newer, GNU Make, `gpgv`, and a local Linux Docker engine on
 the host architecture. The CLI accepts local Unix sockets, including Docker
-Desktop on macOS. No registry login is needed.
+Desktop on macOS. No registry login is needed. Use `IMAGE=static` (default),
+`base-nossl`, `base` or `cc`. The [runtime checks](../docs/family.md) for
+dynamic images need C and C++ compilers on Linux or Zig on macOS.
 
 ```sh
 make tools fetch
@@ -19,7 +21,7 @@ For disconnected development, stage Go
 modules with the same toolchain first. The pinned BuildKit and Buildx Linux
 release binaries live under `.cache/tools/` by content digest.
 
-The default output directory is `out/static/`. Use `PLATFORM=linux/arm64` or
+The output directory is `out/<image>/`, defaulting to `out/static/`. Use `PLATFORM=linux/arm64` or
 `PLATFORM=linux/amd64` on build and inspect for a single target. These builds
 use separate directories such as `out/static-arm64/`.
 
@@ -51,7 +53,7 @@ and BuildKit provenance are unsigned. Signing belongs to the release rehearsal.
 2. The assembler runs without networking as UID/GID 65532 on a read-only
    filesystem with all capabilities dropped. It reads verified archive bytes,
    selects the recipe's files, creates UTC, CA and identity data, and writes
-   an ordered tar with numeric ownership and epoch timestamps. It executes no
+   ordered layer archives with numeric ownership and epoch timestamps. It executes no
    Debian scripts or target binaries.
 3. A new BuildKit daemon uses the native snapshotter and its bundled Dockerfile
    frontend. Its disposable container has no network, host mounts, host Docker
@@ -65,7 +67,7 @@ and BuildKit provenance are unsigned. Signing belongs to the release rehearsal.
    over a private socket inside that container. The CLI requires the exact
    [scratch Dockerfile](static.Dockerfile) and checks the complete resolved
    Bake plan before building. Each target's context has just its Dockerfile
-   and local tar. The CLI removes the temporary daemon and tool image.
+   and its ordered local archives. The CLI removes the temporary daemon and tool image.
 4. Go reads each exported OCI descriptor, checks the target lock label and
    nonroot configuration, and compares decompressed entries against the
    expected files. `make inspect` independently regenerates expectations from
@@ -73,8 +75,8 @@ and BuildKit provenance are unsigned. Signing belongs to the release rehearsal.
    run-specific provenance, so compare runnable manifest, config, layer and
    inventory digests separately from the top-level index digest.
 
-The image deliberately contains no entrypoint. Supply a statically linked
-application to run it. The account is `nonroot` with home `/home/nonroot`.
+Each image has no entrypoint. Supply an application matching its
+[library contract](../docs/family.md). The account is `nonroot` with home `/home/nonroot`.
 The default timezone is UTC. The TLS bundle is at
 `/etc/ssl/certs/ca-certificates.crt`. When the root is read-only, mount a
 writable tmpfs at `/tmp` with mode `1777` for applications that need it.

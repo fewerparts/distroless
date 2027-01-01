@@ -1,0 +1,11 @@
+[amd64]
+baseline_compressed = 2668697
+baseline_uncompressed = 7074304
+max_compressed = 2802688
+max_uncompressed = 7428096
+
+[arm64]
+baseline_compressed = 1961732
+baseline_uncompressed = 5960704
+max_compressed = 2060288
+max_uncompressed = 6259712
