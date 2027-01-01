@@ -19,11 +19,85 @@ difference, explain the benefit, test the expected behavior, and document any
 migration steps. For example, our nonroot default means applications that
 write to root-owned directories may need changes to file ownership or mounts.
 
-Start with `static`, then `base-nossl`, `base`, and `cc`, on amd64 and arm64.
+Require `linux/amd64` and `linux/arm64` for every image from Phase 1 onward.
+Start with `static`, then add `base-nossl`, `base`, and `cc` on both platforms.
 Document which application dependencies call for each image. Add a variant only
 when an existing image cannot meet a demonstrated need and the maintainer can
 support its tests and updates. Prioritize the workloads developers need over
 matching every upstream tag.
+
+The first release targets [Debian 13](https://www.debian.org/releases/trixie/)
+only. Select `trixie`, `trixie-updates`, and `trixie-security` explicitly so
+that a new Debian stable release requires a deliberate migration. Refresh
+locked packages within those suites as fixes arrive. All initial images run
+as UID/GID 65532 by default and support read-only root filesystems. Omit
+root and debug variants and the `latest` tag.
+
+## Image construction
+
+Fewer Parts builds every runtime layer. Each image starts with Docker's
+[`FROM scratch`](https://docs.docker.com/build/building/base-images/#create-a-minimal-base-image-using-scratch),
+which contributes zero filesystem layers. There is no upstream `scratch`
+artifact to download, mirror, or maintain. Fewer Parts controls the recipes,
+file selection, generated content, image configuration, signing, and updates.
+
+### Why Debian packages
+
+Debian provides versioned archives for both architectures, authenticated
+[repository metadata](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html),
+and [security fixes for stable packages](https://www.debian.org/security/faq).
+We can use individual files from those archives without inheriting a Debian
+container filesystem. We rely on Debian's binary builds for those files and
+remain responsible for refreshing locks, rebuilding, testing, and publishing.
+
+A self-contained executable can run directly on scratch if it needs no other
+files. Our `static` image adds shared data that applications often expect,
+including CA certificates, timezones, and user records. The other images
+add selected shared libraries and their loaders. Building those libraries
+from upstream source would be a separate maintenance commitment.
+
+### Allowed build inputs
+
+1. Authenticate Debian metadata and fetch only locked archives. Keep tools,
+   inputs, and generated output in separate locations.
+2. Run the Go assembler offline. For each target, start with an empty file
+   inventory. Select approved paths from package payloads and generate required
+   files from reviewed inputs. Write deterministic tar archives directly so
+   target ownership, modes, and links are independent of the host filesystem.
+3. Give BuildKit a minimal local context containing only the approved archives
+   and build instructions. Use [local tar extraction](https://docs.docker.com/reference/dockerfile/#adding-local-tar-archives)
+   to add the layers. For example, a single-platform `static` target can use
+   the following Dockerfile with its platform-specific context.
+
+   ```dockerfile
+   FROM scratch
+   ADD static.tar /
+   USER 65532:65532
+   ```
+
+4. For larger images, add the same locally generated archives in the same
+   order, followed by the additional files. Never pull a parent image, even
+   from our own registry.
+
+   | Image | Local archives in layer order |
+   | --- | --- |
+   | `static` | `static.tar` |
+   | `base-nossl` | `static.tar`, `glibc.tar` |
+   | `base` | `static.tar`, `glibc.tar`, `openssl-and-compression.tar` |
+   | `cc` | `static.tar`, `glibc.tar`, `openssl-and-compression.tar`, `cc.tar` |
+
+5. Reject external stages, image-backed contexts, remote sources, and build
+   overrides that bypass these rules. Check the resolved Bake configuration
+   as well as the Dockerfile. Inspect every exported layer against the expected
+   archive contents and metadata, including files later hidden or removed.
+   Bind the input inventory and verification results to each manifest digest.
+
+Keep tool installation, reference-image comparisons, and publishing separate
+from image assembly. A cold build still needs tools and package downloads.
+The offline build test starts with those inputs staged, an empty image and
+layer cache, no registry credentials, and network access blocked for both
+the assembler and the builder. Disabling networking only for Dockerfile
+`RUN` instructions would leave image resolution unchecked.
 
 ## What Google builds
 
@@ -85,10 +159,21 @@ closely. Likewise omitting timezone data would be a compatibility difference,
 not a free size optimization. Preserve these expectations in the initial contract
 or clearly use different names and migration guidance.
 
-Google retains [scanner metadata](https://github.com/GoogleContainerTools/distroless/blob/main/PACKAGE_METADATA.md)
-in `/var/lib/dpkg/status.d/<package>` and companion md5sums files without needing
-dpkg itself. These compatibility checksums are not the acquisition trust root;
-use SHA-256 and authenticated repository metadata for that purpose.
+### File provenance in existing projects
+
+Google Distroless documents [per-package metadata and file checksums](https://github.com/GoogleContainerTools/distroless/blob/main/PACKAGE_METADATA.md)
+in `/var/lib/dpkg/status.d/`. A scanner can associate paths in a package's
+`.md5sums` file with that Debian package. Its [Debian SPDX generator](https://github.com/GoogleContainerTools/distroless/blob/main/private/pkg/debian_spdx.go)
+also records the package archive's SHA-256 and links a generated package to
+the input Debian package. These records alone do not show which generator produced
+every file in the final image or which layer introduced it.
+
+Canonical's [Chisel manifest](https://ubuntu.com/chisel/docs/latest/reference/manifest/)
+offers a useful model for recording individual paths, their contributing
+package slices, and original and modified file hashes. Fewer Parts will keep
+scanner-compatible metadata in the image and publish the detailed inventory
+alongside the release. Authenticate inputs using signed repository metadata
+and SHA-256 regardless of scanner compatibility checksums.
 
 ## Tests, updates, and publication
 
@@ -116,6 +201,157 @@ The [support policy](https://github.com/GoogleContainerTools/distroless/blob/mai
 connects support to Debian and runtime lifecycles. Our policy must be equally
 explicit, but fit the actual maintainer capacity.
 
+## Go tooling and contributor workflow
+
+Use one Go module at `github.com/fewerparts/distroless`. Keep argument parsing
+and command dispatch in `cmd/distroless` and testable logic in `internal/`.
+Use Go for recipe validation, lock generation, fetching, filesystem assembly,
+inventory, affected-image selection, verification, and release decisions.
+Use a statically linked Go program for the first runtime tests. Keep the
+toolchain and test programs out of the published images.
+
+Delegate Debian archive authentication to pinned APT and gpgv tools during
+lock updates. Keep this step separate from the portable Go assembler so a
+normal build from reviewed locks needs no Debian builder image.
+Use BuildKit for building images, Trivy for package discovery and
+vulnerability scanning, and Cosign for signing. Keep Make and workflow YAML
+thin so contributors can reproduce CI checks without a Python environment or
+GitHub credentials.
+
+| Planned command | Expected behavior |
+| --- | --- |
+| `make help` | List targets, prerequisites, and the selected image and platform |
+| `make validate` | Check the recipe locally and report errors by file and field |
+| `make lock` | Refresh selected inputs and show the package changes for review |
+| `make build` | Fetch verified locked inputs and build a local OCI image without rewriting locks |
+| `make test` | Run Go unit tests and applicable filesystem and runtime checks |
+| `make scan` | Scan the selected image and report package coverage and findings |
+| `make verify` | Check the selected candidate and produce a readable summary and machine-readable report |
+
+Default to `IMAGE=static`. Validate, lock, build, scan, and verify both
+platforms by default. Allow a single-platform override for development, such
+as `make build PLATFORM=linux/arm64`. Local runtime tests default to the host
+architecture, so an Apple silicon Mac tests the Linux arm64 image. Run the
+same tests on native Linux runners for both architectures in CI. Report
+the platform and digest under test. Fail clearly if a requested native test
+cannot run. A single-platform build cannot qualify for release.
+
+Use short-lived feature branches, focused commits, and pull requests with
+tests and documentation. Require maintainer review for changes to code,
+recipes, workflows, and policy. Keep publishing credentials out of development
+and PR checks.
+
+### Recipes and package locks
+
+Contributors edit TOML recipes such as `images/static.toml` to describe what
+an image needs. The Go CLI resolves exact versions and generates a separate
+TOML lockfile for each target platform. Commit the generated locks for review.
+
+Generate `packages/trixie/amd64.lock.toml` and `packages/trixie/arm64.lock.toml`
+from the same Debian snapshots. Each lock contains a format version, target
+architecture, authenticated snapshot references, and one `[[package]]` entry
+per resolved package. Record the actual package architecture separately so
+architecture-independent packages can use `all`. Store Debian versions and
+SHA-256 digests as strings.
+
+Use a consistent field order and sort package entries by name and architecture.
+Omit generation timestamps so identical inputs produce byte-identical locks.
+Only `make lock` refreshes the lock. A normal build rejects inconsistent
+recipes and locks and tells the contributor how to regenerate them.
+
+## Verification and release reports
+
+Implement the checks in Go. Make and GitHub Actions invoke the same commands.
+For each check, report the image, platform, subject digest, result, and
+expected and actual values on failure. Include the package or path when
+applicable. A failed or missing required check returns a nonzero exit status.
+Mark checks outside the local run's scope as pending. A release needs complete
+results from both native runners for the exact candidate digests.
+
+### Recipe and dependency review
+
+Require a nonblank reason for each selected package. For example, the
+following entry explains one dependency of `static`.
+
+```toml
+[[package]]
+name = "ca-certificates"
+reason = "Provide trust roots for outbound TLS connections"
+```
+
+Reviewers assess the reason. Enforce the scratch origin, nonroot UID/GID,
+and prohibited filesystem contents globally, so a recipe cannot opt out.
+Compare the resolved inputs with the PR base and, for releases, with the
+previous release of the same image and platform. Report added, removed,
+upgraded, and downgraded packages, changes in source or archive digest, and
+affected images. Reject undeclared dependencies. Route changes to package
+membership, origins, downgrades, and same-version archive replacements to a
+maintainer. The automated updater cannot approve them.
+
+### File inventory
+
+Require a signed inventory for every platform starting with the first release.
+The Go package `internal/inventory` will generate records during assembly
+and verify them against the exported image. Keep recipes and package locks
+in Git. Generate the full inventory on every build without a database,
+dedicated service, or manually maintained list of paths.
+
+Derive expected paths from the recipe, verified package payloads, and
+reviewed generators. As each regular file streams into its layer archive,
+compute its SHA-256 and byte count in the same pass. For transformed files,
+record both the source and output hashes. Record directories and links
+without following them. Keep the history of replaced or removed entries and
+derive the final filesystem view by applying the layers in order.
+
+| Entry | Required record |
+| --- | --- |
+| All paths | Platform, layer position, path, type, mode, numeric UID/GID, and origin |
+| Regular file | SHA-256 and byte size of the resulting content |
+| Package input | Package name, version, architecture, archive digest, original path and file hash where applicable |
+| Generated or transformed entry | Generator, source revision, recipe rule, and the inputs and hashes used |
+| Link | Link target and link type |
+
+Read each exported layer independently, verify it against the expected entries,
+and attach its digest to the matching records. Reject unexplained additions,
+omissions, replacements, deletions, or metadata changes, even when the final
+filesystem appears correct. Check the final filesystem too. Verify that
+Trivy identifies the expected runtime packages and versions before evaluating
+its findings. Report any intentional exclusions from scanner coverage.
+
+Write one compressed, versioned JSON Lines artifact per platform. Include
+the platform manifest digest in the header. Record entries in deterministic
+layer and archive order so replacements can be replayed. Omit volatile
+timestamps. Keep run timings and signatures outside the inventory. A consumer
+should be able to verify the signed artifact against a pinned image digest
+and stream records for one path without downloading the image layers.
+
+### Inventory performance
+
+Benchmark the same verified inputs on each architecture with and without
+inventory recording in a test harness. Keep recording mandatory for real
+builds. Measure assembly overhead separately from the independent read and
+decompression of exported layers. Report elapsed time, peak memory, path
+count, payload bytes, and raw and compressed inventory sizes. Include a
+fixture with many small files and another with large files. Use these
+measurements to decide whether indexing or further optimization is needed.
+
+### Size limits and reports
+
+Measure compressed and uncompressed layer bytes for each platform. Sum the
+compressed sizes of the runtime layers once per manifest, excluding the index,
+config, and attestations. Compare this total with a reviewed per-image,
+per-platform limit in `policy/`. Establish limits from the first measured
+builds before release. Report the delta and largest changed files. Reject
+over-budget candidates and require review for changes to the limits.
+
+Generate a versioned JSON report and a readable summary from the same results.
+Include package and file changes, size measurements, scanner coverage and
+findings, exceptions, runtime tests, and clean rebuild results. Keep the full
+path inventory separate from the runtime layers. Sign the report and inventory
+against the platform manifest digest. Link them from GitHub Releases alongside
+the index digest, SBOM, build provenance, and verification instructions.
+Retain previous reports to show trends and support rollback investigations.
+
 ## What BuildKit changes
 
 Use BuildKit as the executor/image exporter, Buildx as the client, and
@@ -137,10 +373,10 @@ Daily updater: authenticated Debian metadata -> reviewed lock change
                                            |
                       fetch locked archives and verify SHA-256
                                            |
-                   assemble on BUILDPLATFORM for TARGETARCH
+                 Go assembles local archives per target offline
                     (no target executable or package scripts)
                                            |
-                 static -> base-nossl / base -> cc OCI targets
+                    FROM scratch + archives -> OCI targets
                                            |
                 tests + inventory + vulnerability policy
                                            |
@@ -149,16 +385,12 @@ Daily updater: authenticated Debian metadata -> reviewed lock change
                        verify and promote same bytes
 ```
 
-Use a digest-pinned tools image and pinned Dockerfile frontend/BuildKit/Buildx.
-Builder tools do not belong in the final rootfs. Run extraction and deterministic
-asset generation with `RUN --network=none` after fetching inputs. Use native
-build-platform tools to unpack target-architecture archives without QEMU; reserve
+Pin the Go toolchain, BuildKit, its bundled Dockerfile frontend, and Buildx.
+Follow the [image construction rules](#image-construction) without a builder
+stage. Use native build-host tools to unpack target archives without QEMU and
 native target runners for execution tests. Trusted fetching must handle allowed
 origins and redirects, archive hashes, size limits, retries, and retention.
-
-Reuse local image targets/layers for the family graph. Do not copy four complete
-rootfs trees when additive layers suffice. Keep production and debug outputs
-explicitly separate. Do not modify source release tags during intermediate builds.
+Do not modify release tags during intermediate builds.
 
 ### Replace the guarantees, not only the syntax
 
@@ -168,7 +400,7 @@ explicitly separate. Do not modify source release tags during intermediate build
 | Package/architecture dependency graph | Generated Bake graph plus package-to-image impact index |
 | Runtime asset rules | Reviewed deterministic generators for certs, identities, NSS, directories |
 | Data/status/SPDX composition | File origin inventory, dpkg-compatible metadata, locked-input SBOM |
-| Bazel cache | Protected BuildKit registry cache; isolate untrusted writers |
+| Bazel cache | Isolated build caches with clean offline rebuilds for verification |
 | Container structure and runtime tests | Explicit test jobs that depend on the produced digest |
 | Sign-and-push | Separate trusted release identity, attest, verify, promote |
 
@@ -231,9 +463,9 @@ ghcr.io/fewerparts/cc:debian13
 | `@sha256:<digest>` | Pin exact content using the digest published in GitHub Releases |
 
 Never reassign a dated tag to different content. Reject conflicting tags on
-retry. Once both platforms are supported, publish one OCI index per image and
-version. Record the index and each platform manifest digest so consumers can
-pin the whole index or a single platform.
+retry. From the first private release, publish one OCI index per image and
+version with a runnable manifest for each required platform. Record the index
+and each platform manifest digest so consumers can pin either.
 
 ### Release and rollback
 
@@ -249,12 +481,17 @@ announcements, test pulls with read access, and confirm anonymous pulls fail.
    Grant `id-token: write` only to the signing job for keyless Cosign signing
    with GitHub OIDC. Only submit metadata suitable for public disclosure to
    public signing services.
-2. Test and scan each candidate platform by digest. Require every advertised
-   platform to pass. Sign the approved image and evidence. Verify the signatures
+2. Require one runnable manifest each for `linux/amd64` and `linux/arm64`.
+   Require the [verification reports](#verification-and-release-reports)
+   for both platforms, including offline rebuilds and layer inventories.
+   Check that the index references the same digests tested and scanned on
+   native runners. Block promotion if either result is missing or failed.
+   Sign the approved index, manifests, and evidence. Verify the signatures
    against the expected issuer and release workflow identity.
 3. Serialize promotions per image. Copy the approved image and evidence under
    the dated tag without rebuilding. Check the destination digest, signatures,
-   SBOM, and provenance. Reject a stale promotion if a newer release has shipped.
+   SBOM, provenance, reports, and inventories. Reject a stale promotion if a
+   newer release has shipped.
 4. For the first release of each image, inspect the entire release package before
    a maintainer makes it public. GHCR packages start private, even for public
    repositories. GitHub documents that [making a package public is irreversible](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
@@ -303,7 +540,7 @@ Update the same PR rather than opening a new one per package. Separate urgent
 security updates from routine batches. Track reverse dependencies to rebuild
 only affected images, with periodic complete builds to validate that selection.
 
-A future automatic merge lane may allow only same-suite locked-package refreshes
+Automatic merging, if enabled, may allow only same-suite locked-package refreshes
 with approved origins, no downgrades, no unexpected dependency additions, no
 recipe/policy/workflow edits, full passing checks, and bounded impact. Keep
 human review initially. Sensitive changes always need maintainer review.
@@ -311,16 +548,47 @@ A narrowly scoped GitHub App can create PRs that trigger CI automatically;
 validate event behavior rather than assuming default GITHUB_TOKEN operations
 start downstream workflows. See [workflow triggering](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
 
-Suggested operating cadence, not installed schedules:
+### Release schedule
 
-- Daily: check packages and advisories; rescan released digests; deduplicate PRs.
-- Per PR: schema/trust checks, affected builds, inventory and behavioral tests.
-- Per release: trusted rebuild, platform tests, scan, evidence, promotion checks.
-- Weekly: clean rebuild comparison, full matrix, Google contract drift report.
-- Monthly: restore/rollback drill, retention review, stale exceptions/support audit.
+Check Debian and rescan supported digests daily. Start with manual approval
+for merges and publishing. Once the private rehearsal and reviewed public
+releases demonstrate reliable verification and recovery, automate routine
+publishing from approved changes on `main`. This can run while maintainers
+still review every update PR.
 
-Monitor time since last successful updater/rescan/release, unresolved findings,
-failed jobs, PR backlog, evidence availability, CI minutes, and storage growth.
+Use a daily release window by default. Compare each image's effective inputs
+against its last successful release, including locked packages, inherited
+layers, recipes, generators, and pinned build tools. A change to `static`
+affects the whole family. A change confined to `cc` affects only `cc`.
+If no image inputs changed, record a successful check without creating tags
+or release notes. If impact is uncertain, verify the full matrix before
+deciding what to publish.
+
+Even when only one platform's inputs change, run the [release checks](#release-and-rollback)
+on both before promoting the index. A failed check leaves the previous release
+in place and alerts the maintainer. Retry pending changes on the next run.
+Allow an immediate run for urgent fixes through the same checks. If routine
+releases become too frequent, batch them every two weeks while keeping daily
+checks and the urgent path.
+
+### When checks run
+
+| Trigger | Required work |
+| --- | --- |
+| Pull request | Validate recipes and locks, show dependency changes, and build affected images on both platforms. Verify scratch origin, layer contents, nonroot behavior, size limits, scanner coverage, vulnerability policy, and runtime tests. |
+| Release | Repeat PR checks in a trusted build. Compare isolated offline rebuilds, sign and verify evidence, and check destination pulls and digests. |
+| Daily | Check packages and advisories, deduplicate PRs, rescan supported digests, verify signatures and evidence availability, and check for eligible releases. |
+| Weekly | Repeat offline builds and verification across the full matrix. Compare compatibility, inventory, and size trends. |
+| Monthly | Rehearse recovery and rollback, review retention, and audit expiring exceptions and support dates. |
+
+Require affected PR checks before merging. Run compatibility comparisons in
+isolation. Report upstream differences separately from contract failures.
+Daily rescans produce dated findings without overwriting the signed report
+from the original build.
+
+Monitor the last successful update check, rescan, and release run, including
+successful runs with no changes. Track the age of pending fixes, failed jobs,
+PR backlog, evidence availability, CI minutes, and storage growth.
 Monitor missed runs independently and alert the maintainer. GitHub can
 [disable schedules after 60 days of inactivity in a public repository](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 Provide a manual trigger for updates and rescans. Set concurrency and spend
@@ -360,7 +628,7 @@ not remove. Recruit a backup maintainer before promising continuous response.
    finding by editing metadata or accepting an agent's unsupported VEX claim.
    [Debian tracker](https://security-tracker.debian.org/tracker/) is an important
    input, not a substitute for image inventory and runtime-specific advisories.
-6. **Trusted delivery.** Pin Actions and builder images, isolate PR jobs/caches,
+6. **Trusted delivery.** Pin Actions and build tools, isolate PR jobs/caches,
    use short-lived release identity, protect the default branch, and require
    explicit approval for release-policy changes. Bind signatures and attestations
    to exact manifest/index subjects. Verify at the final registry destination.
@@ -375,22 +643,24 @@ Bazel guarantees secure inputs or a correct minimal package set.
 
 ## What is required beyond BuildKit
 
-Use GitHub Actions, GHCR, mature Debian verification/extraction tools, one primary
-scanner, an SBOM generator, and Cosign with tested consumer verification.
-Select versions and confirm scanner support during the prototype. Avoid
-adopting several overlapping security tools without a reason.
-Keep a small typed CLI for manifest validation, lock/evidence generation, rootfs
-assembly, affected-image calculation, and verification. It must work locally and
-in CI with the same arguments. Provide source/license compliance, support dates,
-release notes, rollback instructions, backup access, and registry retention.
+Use GitHub Actions, GHCR, mature Debian verification and extraction tools,
+Trivy, an SBOM generator, and Cosign with tested consumer verification.
+Pin tool versions and confirm Trivy recognizes the retained Debian package
+metadata during the prototype.
+Use the [Go CLI](#go-tooling-and-contributor-workflow) locally and in CI with
+the same arguments. Provide source/license compliance, support dates, release
+notes, rollback instructions, backup access, and registry retention.
 
 ## Comparing with Google Distroless
 
+Pull pinned reference images only in a separate comparison job with no access
+to the release build context or write access to its caches. Keep reference
+images out of the normal build and native contract tests.
 Run the same application tests on equivalent images from both projects,
-starting with `static/amd64`. Publish the image digests, platform, runtime user,
-test results, compressed and uncompressed sizes, package inventories, scanner
-findings, and database timestamps. A lower finding count alone cannot establish
-greater security.
+starting with `static` on amd64 and arm64. Publish the image digests, platform,
+runtime user, test results, compressed and uncompressed sizes, package inventories,
+scanner findings, and database timestamps. A lower finding count alone cannot
+establish greater security.
 
 Investigate unexpected differences. A failure against the Fewer Parts contract
 blocks release. Report intentional differences alongside migration instructions.
@@ -399,17 +669,148 @@ show that users can switch without changes.
 
 ## Delivery order
 
-1. Approve image contents and naming; prototype static/amd64 from verified locks.
-2. Demonstrate clean rebuild equality, scanner recognition, TLS, and nonroot use.
-   Run the first comparison with Google Distroless and record migration steps.
-3. Rehearse the private GHCR release, update, verification, and rollback cycle
-   for static/amd64. Measure time, runner usage, and storage.
-4. Add base-nossl, base, cc, and arm64 with native runtime checks. Enable update
-   PRs, released-digest rescans, and monitoring. Complete the public GHCR checks
-   for each image before announcing it.
-5. Add restricted agent assistance after the deterministic pipeline is stable.
-6. Consider a language runtime only if consumer demand justifies maintaining
-   its version lifecycle and compatibility tests.
+Phases 1–4 deliver a verified local `static` image for both architectures
+under one OCI index. Phase 5 tests the release process privately. Expand the
+catalog only after the first update and rollback succeed.
 
-Measure the first complete build, update, release, and rollback cycle before
-promising a delivery date or a remediation SLA.
+### Phase 1 — Define and validate the first recipe
+
+Add the Apache License 2.0 for project code. Track the licenses of redistributed
+packages separately. Write one Debian 13 `static` recipe in TOML that declares
+both `linux/amd64` and `linux/arm64`.
+List the required packages, generated files, permissions, and default UID/GID
+65532. Give each inclusion a reason. Make scratch the only permitted starting
+point. Keep parent image references out of the recipe schema.
+Set up the Go module, `make help`, `make validate`, and `make test`. Run recipe
+validation and Go unit tests in a read-only GitHub Actions matrix on native
+amd64 and arm64 runners.
+Narrow any conflicting ignore rules so Git tracks recipes under `build/`.
+
+**Done when** a clean checkout passes validation and unit tests locally and
+on both runners. Tests reject a missing platform, a registry base reference,
+a blank package reason, UID or GID zero, and unknown recipe fields before
+any packages are fetched.
+
+### Phase 2 — Lock and verify Debian inputs
+
+Use established Debian tools to authenticate repository metadata. Record the
+suite, snapshot, architecture, source and binary versions, archive locations,
+sizes, and SHA-256 digests in a reviewed TOML lockfile. Keep lock updates separate
+from fetching the exact locked archives. Retain the verified metadata needed
+to rebuild from the lock. Record which files the recipe selects and which
+inputs feed generated assets. Reconcile the list with both architectures,
+including architecture-independent packages.
+
+**Done when** the same verified snapshots and recipe reproduce both locks
+byte for byte. Fetching rejects untrusted metadata, a swapped platform lock,
+an incompatible package architecture, or a modified archive before assembly.
+An update fixture identifies the changed packages and affected images.
+An undeclared dependency fails validation.
+
+### Phase 3 — Build the first local image
+
+Use the [offline build procedure](#allowed-build-inputs) to assemble `static`
+from scratch on an empty builder. Generate identities, CA trust, NSS
+configuration, and directories. Include timezone data, package metadata,
+and licenses. Generate the [file inventory](#file-inventory) while writing
+the archives. Measure compressed and uncompressed size for each platform.
+
+**Done when** a clean checkout can export one local OCI index from verified
+inputs with runnable manifests for amd64 and arm64. Verify each manifest
+against its target lock and image configuration. Layer checks find no shell,
+package manager, or build tools.
+Tests reject unsafe paths, unexpected file collisions, and an external image
+injected through a build context. No target binaries or package scripts run
+during assembly.
+
+### Phase 4 — Verify the first image
+
+Build the same static Go fixture for both architectures. Run it against each
+candidate natively, then repeat it against the matching pinned reference in
+the isolated comparison job.
+Check DNS, TLS, timezones, user lookup, and writable paths under a read-only
+root with capabilities dropped.
+Set reviewed size limits using phase 3 measurements. Implement `make verify`
+and the [verification reports](#verification-and-release-reports). Compare
+Trivy's package inventory with the expected packages and filesystem SBOM.
+Run two clean builds with isolated caches and record the first
+[inventory benchmarks](#inventory-performance) on amd64 and arm64.
+
+**Done when** both architectures pass the application tests as UID/GID 65532,
+reject an untrusted TLS endpoint, and report the expected packages. An
+unexpected file in an earlier layer must fail verification even if a later
+layer deletes it. Tests must also reject altered bytes, incorrect ownership
+or permissions, a redirected link, missing generator inputs, an exceeded
+size limit, and a clean scan that missed an expected package. Cover both
+hard links and symlinks. For each architecture, both builds must yield
+identical inventory records and runnable manifest, config, and layer digests.
+Record evidence digests separately
+and explain [compatibility differences](#comparing-with-google-distroless).
+This is the first implementation milestone.
+
+### Phase 5 — Rehearse release and recovery privately
+
+Implement the [private GHCR rehearsal](#release-and-rollback) with a reviewed
+release workflow, vulnerability policy, Cosign signatures, SBOM, and provenance.
+Release one candidate, update a locked package, release again, and restore
+the earlier rolling tag. Measure elapsed time, runner usage, and storage.
+
+**Done when** pulling each private tag on both native runners selects the
+expected manifest and verifies its digest. Anonymous pulls fail. Simulate a
+failed arm64 check, a missing amd64 manifest, an unaccounted layer, a
+signed report for the wrong digest, and a missing or tampered inventory.
+Try swapping the two platforms' signed inventories.
+Confirm that none can advance the rolling tag. Invalid evidence must also
+prevent promotion.
+Rollback restores the previous index digest and both platform manifests
+without rebuilding or moving either dated tag. Record the recovery steps.
+
+### Phase 6 — Expand the image family
+
+Build `base-nossl`, `base`, and `cc` from scratch using the shared local
+archives. Test loader paths, shared libraries, OpenSSL, and C/C++/cgo
+applications where applicable. Extend both locks and run the existing native
+test matrix for every new image.
+
+**Done when** all eight image and platform combinations build without parent
+image pulls and pass their contracts. On each platform, verify that shared
+layers have matching digests across images. A private pull on each architecture
+must select the expected manifest from each image's signed index. Confirm
+that a change confined to `cc` selects only `cc` and a shared `static` change
+selects all four images.
+
+### Phase 7 — Operate and publish the catalog
+
+Exercise grouped update PRs, urgent fixes, released-digest rescans, missed-run
+alerts, and manual recovery against private releases. Begin with reviewed
+merges and releases. Set support dates and retention rules, verify
+redistribution materials, and publish security reporting and rollback guidance.
+
+Before making each release package public, review its contents and confirm
+the [publication and rollback checks](#release-and-rollback). Keep candidates
+private.
+
+**Launch when** a simulated missed run triggers an alert, a maintainer can
+recover the workflow, and clean clients on both architectures can pull and
+verify the public dated tag, rolling tag, and digest without credentials.
+Confirm that users can retrieve and verify each signed report and inventory.
+Document how to trace a packaged file and a generated file to their inputs
+using the published inventory alone.
+
+**Done when** the [daily release workflow](#release-schedule) publishes an
+approved update only to affected images, creates no release on an unchanged
+run, and preserves the previous release on a failed check. Demonstrate all
+three cases privately before enabling automatic public promotion.
+
+### After launch
+
+Use measured update and recovery times to decide what support commitments are
+sustainable. Consider narrowly scoped automatic merges and restricted agent
+assistance only after the deterministic workflows are reliable. Add a language
+runtime only if demand justifies its maintenance and compatibility tests.
+
+Start with downloadable inventories and the change summaries in each release.
+If users need interactive lookups, add `distroless inspect` by path or package
+and `distroless diff` between pinned releases. Defer historical search, a web
+browser for inventories, dependency visualization, and cross-image analysis
+until there is demand.
