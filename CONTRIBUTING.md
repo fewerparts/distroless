@@ -7,15 +7,25 @@ runners with read-only repository access.
 
 ## Local checks
 
-Use Go 1.26 or newer and GNU Make from the repository root.
+Use Go 1.26 or newer, GNU Make, and GnuPG's `gpgv` from the repository root.
+On Debian and Ubuntu, install the `gpgv` package. On macOS, Homebrew's
+`gnupg` includes `gpgv`. Only the signature tests and Debian input commands
+need `gpgv`.
 
 | Command | Purpose |
 | --- | --- |
 | `make help` | Show available commands and the image and platform selection |
 | `make validate` | Validate `images/static.toml` for both platforms |
-| `make test` | Run CLI and recipe tests |
+| `make test` | Run Go tests, including offline Debian fixtures |
 | `make lint` | Check gofmt, module consistency, and go vet |
-| `make check` | Run validation, tests, and lint |
+| `make check` | Run validation, tests, lint, verified fetch, and offline replay |
+| `make check-locks` | Reproduce the selected locks from authenticated metadata without fetching archives |
+| `make fetch` | Check locks, then verify and cache the exact archives and inspect their payloads |
+| `make lock` | Refresh both locks together and show changes for review |
+
+`make check` needs access to Debian Snapshot on the first run. After the
+cache is populated, use `make check OFFLINE=1`. For a quick local check
+without any Debian downloads, use `make validate test lint`.
 
 Run `go fmt ./...` to apply formatting. Run `go mod tidy` after changing
 dependencies and review the module diff. The CLI uses paths relative to the
@@ -27,6 +37,8 @@ go run ./cmd/distroless validate -platform linux/amd64 images/static.toml
 
 The compiled CLI exits with 0 for success, 1 for invalid inputs, and 2 for
 usage errors. Errors go to standard error and include the recipe path.
+See [Debian inputs](packages/README.md) for cache layout, trust, and
+the review procedure for a lock update.
 
 ## Static recipe
 
@@ -39,13 +51,21 @@ from scratch, so there is no configurable parent image or registry reference.
 | `name`, `suite` | `static` and Debian 13 `trixie` |
 | `platforms` | Exactly `linux/amd64` and `linux/arm64`, in either order |
 | `[user]` | Numeric `uid` and `gid`, both 65532 |
-| `[[package]]` | One entry per selected Debian package with a unique `name` and a nonblank `reason` |
-| `[[file]]`, `[[directory]]` | One entry per generated path with an absolute `path`, numeric `mode`, and nonblank `reason` |
+| `[[package]]` | Unique `name`, nonblank `reason`, and selected `paths` including copyright. Declare any Debian `depends` and `pre_depends` fields. |
+| `[[file]]` | Absolute `path`, numeric `mode`, `reason`, `generator`, and any `inputs` |
+| `[[directory]]` | Absolute `path`, numeric `mode`, and nonblank `reason` |
 
 The [validator](internal/recipe/recipe.go) checks the exact package set,
 generated paths, and permissions approved for the initial image. An intentional
 contract change needs a matching validator and test update. Reviewers should
 check that each reason explains a concrete runtime need.
+
+In `paths`, a trailing slash selects files under that directory. Other
+entries name individual files or links. A generator input can refer to a
+recipe field such as `user.uid` or package data such as
+`ca-certificates:/usr/share/ca-certificates/mozilla/*.crt`. The individual
+certificates feed the bundle generator. Only the bundle and the package's
+copyright file belong in the image. The NSS generator takes no external inputs.
 
 Use TOML octal integers for modes. For example, `/tmp` needs `0o1777` so it
 has the sticky bit. The recipe declares the package metadata directory.
@@ -54,5 +74,5 @@ verified packages and record their licenses and origins in the inventory.
 
 To exercise a rejected recipe, add `base = "debian:13"` at the top of a
 draft. Validation should fail with `unknown field "base"` before any Debian
-inputs are fetched. Phase 1 checks declarations only. See the
+inputs are fetched. See the
 [delivery plan](docs/design.md#delivery-order) for build and release checks.

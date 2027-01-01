@@ -1,0 +1,2 @@
+packages/trixie/*.lock.toml text eol=lf
+internal/debian/testdata/*.InRelease -text

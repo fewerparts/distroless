@@ -6,34 +6,39 @@ Fewer Parts will offer a small set of Debian-based images that run as nonroot
 by default. We’ll publish the build recipe and exact package versions for each
 image so you can inspect its contents and rebuild it locally.
 
-**Phase 1** provides a Go CLI, the first [static recipe](images/static.toml),
-and validation on native Linux amd64 and arm64 runners. Package downloads,
-image builds, and publication are planned for later phases.
+**Phase 2** adds reviewed [amd64](packages/trixie/amd64.lock.toml) and
+[arm64](packages/trixie/arm64.lock.toml) package locks. The Go CLI authenticates
+Debian metadata, downloads the exact archives for the [static recipe](images/static.toml),
+and checks the selected files. Image assembly starts in Phase 3.
 
 ## Quick start
 
-From the repository root, use Go 1.26 or newer and GNU Make. The first run
-downloads the TOML module. Recipe validation requires no Docker daemon,
-Debian packages, or registry credentials.
+Use Go 1.26 or newer, GNU Make, and `gpgv` from GnuPG. Run these commands
+from the repository root. The first run downloads Go modules. No container
+daemon, parent image, or registry credentials are required.
 
 ```sh
 make help
-make validate
 make test
-make lint
+make fetch
+make fetch OFFLINE=1
 ```
 
-Run `make check` for the same validation, tests, and lint checks as CI.
-To check the ARM64 selection or validate an edited recipe directly, use
+`make fetch` authenticates the committed locks and caches verified inputs for
+both platforms. With `OFFLINE=1`, it repeats every Debian check using only
+that cache. Run `make check` for the full CI sequence of validation, tests,
+lint, fetch, and offline replay. Both native Linux runners use this command.
+To work on one target, use
 
 ```sh
-make validate IMAGE=static PLATFORM=linux/arm64
+make fetch PLATFORM=linux/arm64
 go run ./cmd/distroless validate images/static.toml
 ```
 
-The platform selector changes the reported target. The recipe must still
-support both architectures. See [contributing](CONTRIBUTING.md) for the
-recipe schema, validation errors, and local development workflow.
+Only `make lock` updates the locks. It uses one snapshot timestamp for both
+platforms and summarizes the changed packages and affected image. See
+[Debian inputs](packages/README.md) for authentication, offline rebuilds,
+and updates, or [contributing](CONTRIBUTING.md) for the recipe schema.
 
 Read [the upstream analysis and proposed architecture](docs/design.md) for the
 package/build/release investigation, BuildKit tradeoffs, security requirements,
@@ -65,8 +70,9 @@ pulling a Debian, Google Distroless, or other prebuilt base image.
 
 Debian 13 supplies individual packages. For example, `static` uses certificate
 and timezone data, while `base-nossl` adds the glibc runtime. Our Go tooling
-will verify the packages, select files, and generate assets such as the CA
-bundle. Each file must trace back to a locked package or a reviewed generator.
+verifies the packages and checks the selected inputs. During assembly it will
+generate assets such as the CA bundle. Each file must trace back to a locked
+package or a reviewed generator.
 See [image construction](docs/design.md#image-construction) for how we will
 check this on both architectures.
 
@@ -91,9 +97,9 @@ The build must work offline once the tools and verified inputs are available.
 
 ## Planned build commands
 
-Later phases will add `make lock` for per-platform TOML locks, `make build`
-for multi-architecture images, `make scan` for Trivy, and `make verify` for
-release checks. The default build will use the committed locks for both
+Later phases will add `make build` for multi-architecture images,
+`make scan` for Trivy, and `make verify` for release checks.
+The default build will use the committed locks for both
 architectures. Runtime tests will run on the native architecture.
 
 ## Planned verification
@@ -153,7 +159,7 @@ SECURITY.md                   # Future reporting channel and support commitments
 LICENSE                       # Apache-2.0 license for project code
 ```
 
-The CLI, recipe, tests, and CI workflow are present. Package locks, filesystem
+The CLI, recipe, package locks, tests, and CI workflow are present. Filesystem
 assembly, image builds, and release policy will follow in later phases.
 
 ## Maintenance model
