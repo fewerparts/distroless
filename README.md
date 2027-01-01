@@ -10,7 +10,8 @@ image so you can inspect its contents and rebuild it locally.
 amd64 and arm64. Each local OCI archive contains both runnable manifests and
 BuildKit provenance by default. Every file traces to a verified package or a
 reviewed generator. The [verification guide](docs/verification.md) covers
-runtime checks, reproducibility and the pinned reference comparison.
+runtime checks, reproducibility and the pinned reference comparison. See the
+[first native measurements](docs/static-results.md) for sizes and inventory costs.
 
 ## Quick start
 

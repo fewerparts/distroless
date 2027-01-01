@@ -31,6 +31,9 @@ to work with a single target. The directory changes to `out/static-arm64/` or
 `out/static-amd64/`. Explicitly requesting a non-native runtime fails. You can
 still inspect or scan that platform. A single target cannot qualify for release.
 
+The [first native results](static-results.md) include both tested manifest pairs,
+package coverage, compatibility differences and inventory benchmarks.
+
 ## Reports
 
 The CLI prints a summary and writes versioned JSON, including failures.
@@ -92,8 +95,9 @@ budget changes alongside the corresponding package and path deltas.
   manifest in the SBOM, and package names, versions, architectures and source
   mappings against the lock. An empty scan or missing package fails even
   with zero findings. The report includes scanner versions, database update
-  times, findings and any exclusions. Phase 4 reports vulnerabilities. The
-  release vulnerability policy belongs to Phase 5.
+  times, findings, coverage exclusions and exceptions. No vulnerability
+  exceptions are applied in Phase 4. The release vulnerability policy belongs
+  to Phase 5.
 * The [static Go fixture](../tests/fixture/main.go) runs with the image's
   default user, no capabilities, no new privileges, a read-only root and a
   writable `/tmp` tmpfs. Only the fixture binary is mounted read-only.
@@ -141,10 +145,11 @@ sizes are specific to the fixtures.
 
 Each stage runs in its own process with one warm-up and seven timed samples.
 `BENCHMARK` lines report the median in nanoseconds, peak process RSS in bytes,
-path count, payload bytes and raw and gzipped inventory sizes. Linux reads each worker's own
-[peak RSS](https://docs.kernel.org/filesystems/proc.html) from `VmHWM`.
-The peak includes test input loading. The write timings exclude package authentication and
-planning. The harness requires identical tar bytes with and without recording.
+path count, payload bytes and raw and gzipped inventory sizes. Linux reads
+each worker's own [peak RSS](https://docs.kernel.org/filesystems/proc.html)
+from `VmHWM`. The peak includes test input loading. Write timings exclude
+package authentication and planning. The harness requires identical tar
+bytes with and without recording.
 For the real image, the measured inventory must match the exported sidecar.
 Independent verification includes reading and decompressing the layer,
 checking entries and encoding and compressing the inventory. Timings vary by

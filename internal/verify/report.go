@@ -33,8 +33,8 @@ func (r Report) print(out io.Writer, path string) {
 			}
 		}
 		if p.Scan.Trivy != "" {
-			fmt.Fprintf(out, "    Trivy %s (DB %s), Syft %s, %s, %d packages, %d findings, %d exclusions\n",
-				p.Scan.Trivy, p.Scan.Database.UpdatedAt.Format(time.RFC3339), p.Scan.Syft, p.Scan.OS, len(p.Scan.Packages), len(p.Scan.Findings), len(p.Scan.Exclusions))
+			fmt.Fprintf(out, "    Trivy %s (DB %s), Syft %s, %s, %d packages, %d findings, %d exclusions, %d exceptions\n",
+				p.Scan.Trivy, p.Scan.Database.UpdatedAt.Format(time.RFC3339), p.Scan.Syft, p.Scan.OS, len(p.Scan.Packages), len(p.Scan.Findings), len(p.Scan.Exclusions), len(p.Scan.Exceptions))
 			for _, v := range p.Scan.Findings {
 				fmt.Fprintf(out, "      %s %s %s %s fixed in %q\n", v.Severity, v.VulnerabilityID, v.PkgName, v.InstalledVersion, v.FixedVersion)
 			}

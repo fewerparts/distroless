@@ -45,6 +45,7 @@ type Result struct {
 	Packages   []Package     `json:"packages"`
 	Findings   []Finding     `json:"findings"`
 	Exclusions []string      `json:"exclusions"`
+	Exceptions []string      `json:"exceptions"`
 }
 
 func (s *Tools) Scan(ctx context.Context, layout *oci.Layout, img oci.Image, output string) (Result, error) {
@@ -86,7 +87,7 @@ func (s *Tools) Scan(ctx context.Context, layout *oci.Layout, img oci.Image, out
 		return result, err
 	}
 	result = Result{Trivy: trivyVersion, Syft: syftVersion, Database: s.DB, Report: digest.FromBytes(trivy), SBOM: digest.FromBytes(syft),
-		Findings: []Finding{}, Exclusions: []string{}}
+		Findings: []Finding{}, Exclusions: []string{}, Exceptions: []string{}}
 	if err := result.readTrivy(img, trivy); err != nil {
 		return result, err
 	}
