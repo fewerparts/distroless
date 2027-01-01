@@ -9,44 +9,61 @@ gid = 65532
 [[package]]
 name = "base-files"
 reason = "Identify the Debian release to applications and scanners"
+paths = ["/etc/debian_version", "/etc/os-release", "/usr/lib/os-release", "/usr/share/doc/base-files/copyright"]
+pre_depends = "awk"
 
 [[package]]
 name = "ca-certificates"
 reason = "Supply trust roots for the generated TLS certificate bundle"
+paths = ["/usr/share/doc/ca-certificates/copyright"]
+depends = "openssl (>= 1.1.1), debconf (>= 0.5) | debconf-2.0"
 
 [[package]]
 name = "media-types"
 reason = "Map file extensions to MIME types"
+paths = ["/etc/mime.types", "/usr/share/doc/media-types/copyright"]
 
 [[package]]
 name = "netbase"
 reason = "Resolve network service and protocol names"
+paths = ["/etc/ethertypes", "/etc/protocols", "/etc/rpc", "/etc/services", "/usr/share/doc/netbase/copyright"]
 
 [[package]]
 name = "tzdata"
 reason = "Provide time zone rules for local time conversions"
+paths = ["/usr/share/zoneinfo/", "/usr/share/doc/tzdata/copyright"]
+depends = "debconf (>= 0.5) | debconf-2.0"
 
 [[package]]
 name = "tzdata-legacy"
 reason = "Support applications that still use historical time zone names"
+paths = ["/usr/share/zoneinfo/", "/usr/share/doc/tzdata-legacy/copyright"]
+depends = "tzdata"
 
 [[file]]
 path = "/etc/passwd"
+generator = "passwd"
+inputs = ["user.uid", "user.gid"]
 mode = 0o644
 reason = "Resolve the nonroot account and its home directory"
 
 [[file]]
 path = "/etc/group"
+generator = "group"
+inputs = ["user.gid"]
 mode = 0o644
 reason = "Resolve the nonroot group"
 
 [[file]]
 path = "/etc/nsswitch.conf"
+generator = "nsswitch"
 mode = 0o644
 reason = "Configure local identity files and host lookup through files and DNS"
 
 [[file]]
 path = "/etc/ssl/certs/ca-certificates.crt"
+generator = "ca-bundle"
+inputs = ["ca-certificates:/usr/share/ca-certificates/mozilla/*.crt"]
 mode = 0o644
 reason = "Give TLS clients a single CA trust bundle"
 

@@ -3,8 +3,9 @@
 Research date: 2026-11-06. This document separates observations from the upstream
 repository from recommendations for this project. Links to `main` are mutable;
 this is a design review of public source, not a security audit or verification of
-published image bytes. Phase 1 adds recipe validation and CI. No image builds,
-scheduled updates, or registry publication have been configured.
+published image bytes. The first two phases provide recipe validation,
+authenticated Debian package locks, and native CI checks. Image builds,
+scheduled updates, and registry publication are still planned.
 
 ## Direction
 
@@ -211,9 +212,11 @@ inventory, affected-image selection, verification, and release decisions.
 Use a statically linked Go program for the first runtime tests. Keep the
 toolchain and test programs out of the published images.
 
-Delegate Debian archive authentication to pinned APT and gpgv tools during
-lock updates. Keep this step separate from the portable Go assembler so a
-normal build from reviewed locks needs no Debian builder image.
+Run `gpgv` with the [pinned Debian public keyring](../packages/README.md#keyring-provenance)
+on both lock updates and replay. Go checks the authenticated index and archive
+hashes directly. This keeps the same CLI usable on Linux and macOS without
+an APT installation or a Debian builder image. Pin the verification toolchain
+on release runners before publishing.
 Use BuildKit for building images, Trivy for package discovery and
 vulnerability scanning, and Cosign for signing. Keep Make and workflow YAML
 thin so contributors can reproduce CI checks without a Python environment or
@@ -227,15 +230,19 @@ also covers commands and runtime tests planned for later phases.
 | `make help` | List targets, prerequisites, and the selected image and platform |
 | `make validate` | Check the recipe locally and report errors by file and field |
 | `make lock` | Refresh selected inputs and show the package changes for review |
+| `make check-locks` | Reproduce the selected locks from signed Debian metadata |
+| `make fetch` | Verify the locks and cache the exact package archives for offline use |
 | `make build` | Fetch verified locked inputs and build a local OCI image without rewriting locks |
 | `make test` | Run Go unit tests and applicable filesystem and runtime checks |
 | `make scan` | Scan the selected image and report package coverage and findings |
 | `make verify` | Check the selected candidate and produce a readable summary and machine-readable report |
 
 Default to `IMAGE=static`. Validate, lock, build, scan, and verify both
-platforms by default. Allow a single-platform override for development, such
-as `make build PLATFORM=linux/arm64`. Local runtime tests default to the host
-architecture, so an Apple silicon Mac tests the Linux arm64 image. Run the
+platforms by default. Lock updates always cover both platforms to keep their
+snapshots consistent. Allow a single-platform override for verification and
+development, such as `make fetch PLATFORM=linux/arm64`. Local runtime tests
+default to the host architecture, so an Apple silicon Mac tests the Linux
+arm64 image. Run the
 same tests on native Linux runners for both architectures in CI. Report
 the platform and digest under test. Fail clearly if a requested native test
 cannot run. A single-platform build cannot qualify for release.
@@ -263,6 +270,14 @@ Omit generation timestamps so identical inputs produce byte-identical locks.
 Only `make lock` refreshes the lock. A normal build rejects inconsistent
 recipes and locks and tells the contributor how to regenerate them.
 
+The [Debian input workflow](../packages/README.md) keeps signed releases,
+compressed indexes, and archives in a local cache keyed by SHA-256. Validate
+fresh metadata against the current time when refreshing locks. To replay
+the exact signed bytes from a reviewed lock, check that they were valid at
+the locked timestamp. Reproduce every selected lock before fetching archives.
+Check each archive's identity and match the recipe's package paths and
+generator inputs before assembly.
+
 ## Verification and release reports
 
 Implement the checks in Go. Make and GitHub Actions invoke the same commands.
@@ -281,6 +296,8 @@ following entry explains one dependency of `static`.
 [[package]]
 name = "ca-certificates"
 reason = "Provide trust roots for outbound TLS connections"
+paths = ["/usr/share/doc/ca-certificates/copyright"]
+depends = "openssl (>= 1.1.1), debconf (>= 0.5) | debconf-2.0"
 ```
 
 Reviewers assess the reason. Enforce the scratch origin, nonroot UID/GID,

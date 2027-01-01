@@ -29,6 +29,15 @@ func TestCLI(t *testing.T) {
 		{"extra argument", []string{"validate", path, path}, 2, "Usage:"},
 		{"unknown command", []string{"publish"}, 2, "unknown command"},
 		{"unknown flag", []string{"validate", "-base", "scratch"}, 2, "flag provided but not defined"},
+		{"lock help", []string{"help"}, 0, "lock -check"},
+		{"lock partial update", []string{"lock", "-platform", "linux/arm64", path}, 2, "updates both platforms"},
+		{"offline update", []string{"lock", "-offline", path}, 2, "updates both platforms"},
+		{"bad snapshot", []string{"lock", "-snapshot", "latest", path}, 1, "invalid snapshot"},
+		{"future snapshot", []string{"lock", "-snapshot", "29990101T000000Z", path}, 1, "invalid snapshot"},
+		{"override reviewed snapshot", []string{"lock", "-check", "-snapshot", "20260101T000000Z", path}, 2, "omit -snapshot"},
+		{"fetch cannot update", []string{"fetch", "-snapshot", "20260101T000000Z", path}, 2, "flag provided but not defined"},
+		{"invalid fetch recipe", []string{"fetch", bad}, 1, bad},
+		{"fetch unsupported target", []string{"fetch", "-platform", "linux/arm", path}, 1, "unsupported platform"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer

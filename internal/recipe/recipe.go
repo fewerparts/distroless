@@ -32,14 +32,19 @@ type User struct {
 }
 
 type Package struct {
-	Name   string `toml:"name"`
-	Reason string `toml:"reason"`
+	Name       string   `toml:"name"`
+	Reason     string   `toml:"reason"`
+	Paths      []string `toml:"paths"`
+	Depends    string   `toml:"depends"`
+	PreDepends string   `toml:"pre_depends"`
 }
 
 type Entry struct {
-	Path   string `toml:"path"`
-	Mode   int    `toml:"mode"`
-	Reason string `toml:"reason"`
+	Path      string   `toml:"path"`
+	Mode      int      `toml:"mode"`
+	Reason    string   `toml:"reason"`
+	Generator string   `toml:"generator"`
+	Inputs    []string `toml:"inputs"`
 }
 
 func Decode(r io.Reader) (Recipe, error) {
@@ -81,26 +86,36 @@ func (r Recipe) validate() error {
 	if err := validatePackages(r.Packages); err != nil {
 		return err
 	}
-	if err := validateEntries("file", r.Files, map[string]int{
-		"/etc/passwd":                        0o644,
-		"/etc/group":                         0o644,
-		"/etc/nsswitch.conf":                 0o644,
-		"/etc/ssl/certs/ca-certificates.crt": 0o644,
+	if err := validateEntries("file", r.Files, map[string]Entry{
+		"/etc/passwd":        {Mode: 0o644, Generator: "passwd", Inputs: []string{"user.uid", "user.gid"}},
+		"/etc/group":         {Mode: 0o644, Generator: "group", Inputs: []string{"user.gid"}},
+		"/etc/nsswitch.conf": {Mode: 0o644, Generator: "nsswitch"},
+		"/etc/ssl/certs/ca-certificates.crt": {
+			Mode: 0o644, Generator: "ca-bundle",
+			Inputs: []string{"ca-certificates:/usr/share/ca-certificates/mozilla/*.crt"},
+		},
 	}); err != nil {
 		return err
 	}
-	return validateEntries("directory", r.Directories, map[string]int{
-		"/home/nonroot":          0o755,
-		"/tmp":                   0o1777,
-		"/var/lib/dpkg/status.d": 0o755,
+	return validateEntries("directory", r.Directories, map[string]Entry{
+		"/home/nonroot":          {Mode: 0o755},
+		"/tmp":                   {Mode: 0o1777},
+		"/var/lib/dpkg/status.d": {Mode: 0o755},
 	})
 }
 
 func validatePackages(packages []Package) error {
-	required := []string{"base-files", "ca-certificates", "media-types", "netbase", "tzdata", "tzdata-legacy"}
+	required := map[string][]string{
+		"base-files":      {"/etc/debian_version", "/etc/os-release", "/usr/lib/os-release"},
+		"ca-certificates": {},
+		"media-types":     {"/etc/mime.types"},
+		"netbase":         {"/etc/ethertypes", "/etc/protocols", "/etc/rpc", "/etc/services"},
+		"tzdata":          {"/usr/share/zoneinfo/"},
+		"tzdata-legacy":   {"/usr/share/zoneinfo/"},
+	}
 	seen := make(map[string]bool)
 	for i, pkg := range packages {
-		if !slices.Contains(required, pkg.Name) {
+		if _, ok := required[pkg.Name]; !ok {
 			return fmt.Errorf("package[%d].name: %q is not an approved static package", i, pkg.Name)
 		}
 		if seen[pkg.Name] {
@@ -111,22 +126,32 @@ func validatePackages(packages []Package) error {
 		}
 		seen[pkg.Name] = true
 	}
-	for _, name := range required {
+	for _, name := range slices.Sorted(maps.Keys(required)) {
 		if !seen[name] {
 			return fmt.Errorf("missing required package %q", name)
+		}
+	}
+	for i, pkg := range packages {
+		want := append(required[pkg.Name], "/usr/share/doc/"+pkg.Name+"/copyright")
+		slices.Sort(want)
+		if !slices.Equal(slices.Sorted(slices.Values(pkg.Paths)), want) {
+			return fmt.Errorf("package[%d].paths for %s must contain exactly %q", i, pkg.Name, want)
 		}
 	}
 	return nil
 }
 
-func validateEntries(kind string, entries []Entry, required map[string]int) error {
+func validateEntries(kind string, entries []Entry, required map[string]Entry) error {
 	for i, entry := range entries {
-		mode, ok := required[entry.Path]
+		want, ok := required[entry.Path]
 		if !ok {
 			return fmt.Errorf("%s[%d].path: unexpected or duplicate path %q", kind, i, entry.Path)
 		}
-		if entry.Mode != mode {
-			return fmt.Errorf("%s[%d].mode must be %#o for %s", kind, i, mode, entry.Path)
+		if entry.Mode != want.Mode {
+			return fmt.Errorf("%s[%d].mode must be %#o for %s", kind, i, want.Mode, entry.Path)
+		}
+		if entry.Generator != want.Generator || !slices.Equal(entry.Inputs, want.Inputs) {
+			return fmt.Errorf("%s[%d]: unexpected generator or inputs for %s", kind, i, entry.Path)
 		}
 		if strings.TrimSpace(entry.Reason) == "" {
 			return fmt.Errorf("%s[%d].reason is required for %s", kind, i, entry.Path)
