@@ -115,6 +115,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.tasks) }}
     permissions:
+      actions: read
       contents: write
       packages: write
       id-token: write
