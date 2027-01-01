@@ -1,0 +1,66 @@
+name = "static"
+suite = "trixie"
+platforms = ["linux/amd64", "linux/arm64"]
+
+[user]
+uid = 65532
+gid = 65532
+
+[[package]]
+name = "base-files"
+reason = "Identify the Debian release to applications and scanners"
+
+[[package]]
+name = "ca-certificates"
+reason = "Supply trust roots for the generated TLS certificate bundle"
+
+[[package]]
+name = "media-types"
+reason = "Map file extensions to MIME types"
+
+[[package]]
+name = "netbase"
+reason = "Resolve network service and protocol names"
+
+[[package]]
+name = "tzdata"
+reason = "Provide time zone rules for local time conversions"
+
+[[package]]
+name = "tzdata-legacy"
+reason = "Support applications that still use historical time zone names"
+
+[[file]]
+path = "/etc/passwd"
+mode = 0o644
+reason = "Resolve the nonroot account and its home directory"
+
+[[file]]
+path = "/etc/group"
+mode = 0o644
+reason = "Resolve the nonroot group"
+
+[[file]]
+path = "/etc/nsswitch.conf"
+mode = 0o644
+reason = "Configure local identity files and host lookup through files and DNS"
+
+[[file]]
+path = "/etc/ssl/certs/ca-certificates.crt"
+mode = 0o644
+reason = "Give TLS clients a single CA trust bundle"
+
+[[directory]]
+path = "/home/nonroot"
+mode = 0o755
+reason = "Provide a home directory for the default user"
+
+[[directory]]
+path = "/tmp"
+mode = 0o1777
+reason = "Support temporary files with sticky directory permissions"
+
+[[directory]]
+path = "/var/lib/dpkg/status.d"
+mode = 0o755
+reason = "Store generated per-package status and checksum files for scanners"
