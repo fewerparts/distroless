@@ -6,8 +6,34 @@ Fewer Parts will offer a small set of Debian-based images that run as nonroot
 by default. We’ll publish the build recipe and exact package versions for each
 image so you can inspect its contents and rebuild it locally.
 
-Status: research and design only. No image recipes, CI, agents, registry
-publication, or scheduled automation are implemented.
+**Phase 1** provides a Go CLI, the first [static recipe](images/static.toml),
+and validation on native Linux amd64 and arm64 runners. Package downloads,
+image builds, and publication are planned for later phases.
+
+## Quick start
+
+From the repository root, use Go 1.26 or newer and GNU Make. The first run
+downloads the TOML module. Recipe validation requires no Docker daemon,
+Debian packages, or registry credentials.
+
+```sh
+make help
+make validate
+make test
+make lint
+```
+
+Run `make check` for the same validation, tests, and lint checks as CI.
+To check the ARM64 selection or validate an edited recipe directly, use
+
+```sh
+make validate IMAGE=static PLATFORM=linux/arm64
+go run ./cmd/distroless validate images/static.toml
+```
+
+The platform selector changes the reported target. The recipe must still
+support both architectures. See [contributing](CONTRIBUTING.md) for the
+recipe schema, validation errors, and local development workflow.
 
 Read [the upstream analysis and proposed architecture](docs/design.md) for the
 package/build/release investigation, BuildKit tradeoffs, security requirements,
@@ -63,26 +89,12 @@ Authenticated Debian metadata -> committed locks for amd64 and arm64
 BuildKit and Buildx Bake will package the local archives for both architectures.
 The build must work offline once the tools and verified inputs are available.
 
-## Planned developer workflow
+## Planned build commands
 
-Write image recipes in TOML. A single Go CLI will run the same operations
-locally and in GitHub Actions, with Make shortcuts and Trivy for vulnerability
-scanning. By default, `make build` will build `static` for both architectures.
-`make test` will run the application on the local machine's native architecture.
-CI will run the tests on both.
-
-```sh
-make help
-make validate
-make build
-make test
-make scan
-make verify
-```
-
-Use `make lock` to update both TOML package locks. A normal build reads the
-committed lock for each platform. For a faster local build of just the ARM64
-image, use `make build IMAGE=static PLATFORM=linux/arm64`.
+Later phases will add `make lock` for per-platform TOML locks, `make build`
+for multi-architecture images, `make scan` for Trivy, and `make verify` for
+release checks. The default build will use the committed locks for both
+architectures. Runtime tests will run on the native architecture.
 
 ## Planned verification
 
@@ -138,11 +150,11 @@ policy/                       # Trust, content rules, size limits, vulnerability
 .github/workflows/            # Validate, update, release, rescan, health checks
 docs/design.md                # Current detailed research and design
 SECURITY.md                   # Future reporting channel and support commitments
-LICENSE                       # Planned Apache-2.0 license for project code
+LICENSE                       # Apache-2.0 license for project code
 ```
 
-Only this README and the design document currently implement this proposal; the
-listed build/tooling/policy files are not present.
+The CLI, recipe, tests, and CI workflow are present. Package locks, filesystem
+assembly, image builds, and release policy will follow in later phases.
 
 ## Maintenance model
 
@@ -172,3 +184,8 @@ The first milestone is a verified multi-architecture `static` image at the
 end of phase 4.
 The [delivery plan](docs/design.md#delivery-order) separates this milestone
 from private release testing and public distribution.
+
+## License
+
+Project code is licensed under [Apache 2.0](LICENSE). Future images will
+track the licenses of packaged components separately.

@@ -3,7 +3,8 @@
 Research date: 2026-11-06. This document separates observations from the upstream
 repository from recommendations for this project. Links to `main` are mutable;
 this is a design review of public source, not a security audit or verification of
-published image bytes. No automation or registry publication has been configured.
+published image bytes. Phase 1 adds recipe validation and CI. No image builds,
+scheduled updates, or registry publication have been configured.
 
 ## Direction
 
@@ -218,7 +219,10 @@ vulnerability scanning, and Cosign for signing. Keep Make and workflow YAML
 thin so contributors can reproduce CI checks without a Python environment or
 GitHub credentials.
 
-| Planned command | Expected behavior |
+See [contributing](../CONTRIBUTING.md) for the current commands. The table
+also covers commands and runtime tests planned for later phases.
+
+| Command | Expected behavior |
 | --- | --- |
 | `make help` | List targets, prerequisites, and the selected image and platform |
 | `make validate` | Check the recipe locally and report errors by file and field |
