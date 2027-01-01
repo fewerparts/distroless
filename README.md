@@ -2,16 +2,20 @@
 
 Opinionated distroless container images. Simple to use, understand, and rebuild.
 
-Fewer Parts will offer a small set of Debian-based images that run as nonroot
-by default. We’ll publish the build recipe and exact package versions for each
-image so you can inspect its contents and rebuild it locally.
+Build four Debian 13 images for Linux amd64 and arm64. Each starts from
+scratch and runs as nonroot. We publish the recipes, package locks and
+[verification steps](docs/verification.md) here. Images are in private
+release testing.
 
-We verify the [static recipe](images/static.toml) on native Linux
-amd64 and arm64. Each local OCI archive contains both runnable manifests and
-BuildKit provenance by default. Every file traces to a verified package or a
-reviewed generator. The [verification guide](docs/verification.md) covers
-runtime checks, reproducibility and the pinned reference comparison. See the
-[first native measurements](docs/static-results.md) for sizes and inventory costs.
+| Image | Use it for | Local layers | Packages |
+| --- | --- | --- | --- |
+| [static](images/static.toml) | Statically linked binaries needing trust roots, identities and time zones | Data | 6 |
+| [base-nossl](images/base-nossl.toml) | C and cgo applications using glibc | Data, glibc | 7 |
+| [base](images/base.toml) | Applications using OpenSSL 3, zlib and Zstandard | Data, glibc, TLS and compression | 10 |
+| [cc](images/cc.toml) | GNU C++ and OpenMP applications | Data, glibc, TLS and compression, GCC runtime | 14 |
+
+See [the image contracts](docs/family.md) for loader paths, native tests,
+library coverage and size measurements.
 
 ## Quick start
 
@@ -30,18 +34,19 @@ make inspect OFFLINE=1
 
 Find the OCI archive at `out/static/oci.tar`, alongside `build.json` and the
 compressed file inventories. See [local builds](build/README.md) for the
-isolation model and how to inspect a path. Run `make check` for the full CI
-sequence, including a Trivy database download and a separate pinned reference
-comparison. Use `make validate test lint` for
+isolation model and how to inspect a path. Run `make check` to verify one image. Use `make check-family` to
+run the full native CI sequence, including a Trivy database download and
+the separate pinned static reference comparison. Use `make validate test lint` for
 quick checks without Docker. To work on one target, use
 
 ```sh
-make build PLATFORM=linux/arm64
+make tools fetch IMAGE=base
+make build IMAGE=base PLATFORM=linux/arm64 OFFLINE=1
 go run ./cmd/distroless validate images/static.toml
 ```
 
 Only `make lock` updates the locks. It uses one snapshot timestamp for both
-platforms and summarizes the changed packages and affected image. See
+platforms and summarizes the changed packages and affected images. See
 [Debian inputs](packages/README.md) for authentication, offline rebuilds,
 and updates, or [contributing](CONTRIBUTING.md) for the recipe schema.
 
@@ -51,21 +56,11 @@ and operating model for one maintainer. Research date: 2026-11-06.
 The [implementation phases](docs/design.md#delivery-order) describe what to
 build first and how to verify each step.
 
-## Image contract
+## Image defaults
 
-| Image | Proposed contents |
-| --- | --- |
-| `static` | Distribution/network/timezone data, identities, directories, NSS configuration, CA trust, package inventory |
-| `base-nossl` | `static` plus glibc and ELF loader |
-| `base` | `static` plus glibc, OpenSSL runtime, and required compression libraries |
-| `cc` | `base` plus GCC/C++ runtime libraries |
-
-Every Debian 13 (`trixie`) image will support both `linux/amd64` and
-`linux/arm64` from the first build. Test each on native hardware in CI.
-Run as UID/GID 65532 by default and support read-only root filesystems.
-Omit shells, package managers, and build tools. The initial catalog has no root
-or debug variants and no `latest` tag. Consider language runtimes only when
-there is clear demand and capacity to maintain them.
+All images run as UID/GID 65532 and support read-only root filesystems.
+They omit shells, package managers, compilers and entrypoints. The catalog
+has no root or debug variants and no `latest` tag.
 
 ## Building from scratch
 
@@ -78,10 +73,10 @@ and timezone data, while `base-nossl` adds the glibc runtime. Our Go tooling
 verifies the packages and checks the selected inputs. During assembly it
 generates assets such as the CA bundle. Each file must trace back to a locked
 package or a reviewed generator.
-See [image construction](docs/design.md#image-construction) for how we will
+See [image construction](docs/design.md#image-construction) for how we
 check this on both architectures.
 
-## Proposed build flow
+## Build flow
 
 ```text
 Authenticated Debian metadata -> committed locks for amd64 and arm64
@@ -113,7 +108,7 @@ make compare
 
 `make verify` inspects the archive, checks size limits, reconciles Trivy and
 Syft with the verified Debian inputs and compares two clean offline rebuilds.
-It runs a static Go fixture on the host architecture. See
+It runs a static Go fixture on the host architecture and dynamic programs where applicable. See
 `out/static/verification.json` for results and pending checks on the other
 architecture. Use `make scan` to refresh scanner results independently.
 
@@ -141,7 +136,7 @@ same tag will select the matching amd64 or arm64 image automatically. See the
 [GitHub distribution plan](docs/design.md#github-distribution) for versioned
 tags, publication checks, retention, and rollback.
 
-## Proposed repository layout
+## Repository layout
 
 Keep all image definitions, tools, and tests in `github.com/fewerparts/distroless`
 with `main` as the default branch. The suggested local checkout is
@@ -152,9 +147,10 @@ images/                       # TOML image recipes
 packages/                     # Debian origins, archive trust, per-platform TOML locks
 rootfs/                       # Reviewed generated assets and filesystem rules
 build/                        # Scratch-based Dockerfiles and pinned build settings
-  static.Dockerfile           # Scratch-only input for the generated Bake matrix
+  *.Dockerfile                # Scratch-only inputs for the generated Bake matrix
 go.mod                        # Go module for project tooling
-cmd/distroless/               # Go CLI entry point
+cmd/distroless/               # Local Go CLI
+cmd/rehearse/                 # Manual private release workflow
 internal/                     # Package locks, assembly, inventory, checks and unit tests
 Makefile                      # Local and CI command shortcuts
 tests/                        # Filesystem, runtime and compatibility fixtures

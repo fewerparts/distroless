@@ -12,9 +12,16 @@ import (
 
 	"github.com/fewerparts/distroless/internal/debian"
 	"github.com/fewerparts/distroless/internal/oci"
+	"github.com/fewerparts/distroless/internal/recipe"
 )
 
-const dockerfile = "FROM scratch\nADD static.tar /\nUSER 65532:65532\n"
+func dockerfile(image string) string {
+	text := "FROM scratch\n"
+	for _, layer := range recipe.Layers(image) {
+		text += "ADD " + layer + ".tar /\n"
+	}
+	return text + "USER 65532:65532\n"
+}
 
 func bake(targets []debian.Target) ([]byte, error) {
 	var names []string
@@ -55,17 +62,23 @@ func validateBake(want, got []byte) error {
 	return nil
 }
 
-func contextTar(plan, source []byte, archives map[string][]byte) ([]byte, error) {
-	if string(source) != dockerfile {
-		return nil, errors.New("build/static.Dockerfile must only add static.tar to scratch and set USER 65532:65532")
+func contextTar(image string, plan, source []byte, archives map[string][][]byte) ([]byte, error) {
+	layers := recipe.Layers(image)
+	if len(layers) == 0 || string(source) != dockerfile(image) {
+		return nil, fmt.Errorf("build/%s.Dockerfile must only add the reviewed archives to scratch in order and set USER 65532:65532", image)
 	}
 	files := map[string][]byte{"docker-bake.json": plan}
-	for arch, layer := range archives {
+	for arch, data := range archives {
 		if arch != "amd64" && arch != "arm64" {
 			return nil, fmt.Errorf("unexpected build context %q", arch)
 		}
 		files[arch+"/Dockerfile"] = source
-		files[arch+"/static.tar"] = layer
+		if len(data) != len(layers) {
+			return nil, fmt.Errorf("%s: expected %d ordered archives", arch, len(layers))
+		}
+		for i, name := range layers {
+			files[arch+"/"+name+".tar"] = data[i]
+		}
 	}
 	var buf bytes.Buffer
 	w := tar.NewWriter(&buf)

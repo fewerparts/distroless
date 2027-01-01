@@ -797,8 +797,8 @@ without rebuilding or moving either dated tag. Record the recovery steps.
 
 ### Phase 6 — Expand the image family
 
-Build `base-nossl`, `base`, and `cc` from scratch using the shared local
-archives. Test loader paths, shared libraries, OpenSSL, and C/C++/cgo
+Build [`base-nossl`, `base` and `cc`](family.md) from scratch using
+the shared local archives. Test loader paths, shared libraries, OpenSSL, and C/C++/cgo
 applications where applicable. Extend both locks and run the existing native
 test matrix for every new image.
 

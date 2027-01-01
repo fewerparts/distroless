@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"github.com/fewerparts/distroless/internal/candidate"
 	"github.com/fewerparts/distroless/internal/comparison"
 	"github.com/fewerparts/distroless/internal/debian"
+	"github.com/fewerparts/distroless/internal/family"
 	"github.com/fewerparts/distroless/internal/recipe"
 	"github.com/fewerparts/distroless/internal/scan"
 	"github.com/fewerparts/distroless/internal/verify"
@@ -30,6 +30,8 @@ const usage = `Usage: distroless validate [-platform TARGET] [recipe.toml]
        distroless scan [-offline] [-platform TARGET] [-out DIR] [recipe.toml]
        distroless verify [-offline] [-platform TARGET] [-out DIR] [-baseline DIR] [recipe.toml]
        distroless compare
+       distroless shared
+       distroless affected [-base REF]
 
 Defaults to images/static.toml and both linux/amd64 and linux/arm64.
 Validate checks the recipe locally. Lock updates both locks together,
@@ -51,7 +53,7 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 	command := args[0]
 	imageCommand := command == "build" || command == "inspect" || command == "scan" || command == "verify"
-	standalone := command == "tools" || command == "scan-tools" || command == "compare"
+	standalone := command == "tools" || command == "scan-tools" || command == "compare" || command == "affected" || command == "shared"
 	if !imageCommand && !standalone && command != "validate" && command != "lock" && command != "fetch" {
 		fmt.Fprintf(errOut, "unknown command %q\n%s", args[0], usage)
 		return 2
@@ -63,6 +65,9 @@ func run(args []string, out, errOut io.Writer) int {
 	platform := flags.String("platform", "", "target Linux platform")
 	var check, offline bool
 	var snapshot, dir, baseline, against string
+	if command == "affected" {
+		flags.StringVar(&baseline, "base", "HEAD", "Git commit to compare with the working tree")
+	}
 	if command == "compare" {
 		flags.StringVar(&against, "against", "out/static/verification.json", "candidate verification report")
 	}
@@ -92,6 +97,14 @@ func run(args []string, out, errOut io.Writer) int {
 	if standalone {
 		var err error
 		switch command {
+		case "affected":
+			var images []string
+			images, err = family.Affected(ctx, baseline)
+			if err == nil {
+				fmt.Fprintln(out, strings.Join(images, " "))
+			}
+		case "shared":
+			err = family.Shared(out)
 		case "tools":
 			err = builder.Prepare(ctx, offline, out)
 		case "scan-tools":
@@ -125,12 +138,7 @@ func run(args []string, out, errOut io.Writer) int {
 	if flags.NArg() == 1 {
 		path = flags.Arg(0)
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	r, err := recipe.Decode(bytes.NewReader(raw))
+	r, raw, err := recipe.Load(path)
 	if err != nil {
 		fmt.Fprintf(errOut, "%s: %v\n", path, err)
 		return 1

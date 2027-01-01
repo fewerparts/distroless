@@ -1,7 +1,6 @@
 package debian
 
 import (
-	"bytes"
 	"io"
 	"os"
 	"slices"
@@ -14,7 +13,7 @@ import (
 func testLocks(t *testing.T) (recipe.Recipe, []lock) {
 	t.Helper()
 	t.Chdir("../..")
-	r, err := recipe.Decode(bytes.NewReader(readTestFile(t, "images/static.toml")))
+	r, _, err := recipe.Load("images/cc.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,18 +124,18 @@ func TestUpdateReport(t *testing.T) {
 		{Name: "unchanged", Version: "1"},
 	}}
 	var out strings.Builder
-	reportChanges(&out, "static", before, after)
+	reportChanges(&out, before, after)
 	const expected = "  base-files: upgraded 13.9 -> 13.10, source base-files 13.9 -> base-files 13.10\n" +
 		"  media-types: added 13.0\n" +
 		"  netbase: downgraded 1:1.0 -> 9.0\n" +
 		"  obsolete: removed 1\n" +
 		"  tzdata: SHA-256 old -> new\n" +
-		"  affected image: static (linux/arm64)\n"
+		"  affected images: static, base-nossl, base, cc (linux/arm64)\n"
 	if out.String() != expected {
 		t.Fatalf("unexpected update report:\n%s", out.String())
 	}
 	out.Reset()
-	reportChanges(&out, "static", after, after)
+	reportChanges(&out, after, after)
 	if out.String() != "  no package changes\n" {
 		t.Errorf("unexpected change: %s", out.String())
 	}

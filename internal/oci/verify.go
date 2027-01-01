@@ -17,7 +17,7 @@ type Expected struct {
 	Architecture string
 	LockSHA256   string
 	RecipeSHA256 string
-	Entries      []inventory.Entry
+	Entries      [][]inventory.Entry
 }
 
 type Image struct {
@@ -37,8 +37,8 @@ func (l *Layout) manifest(d v1.Descriptor) (v1.Manifest, error) {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return m, err
 	}
-	if m.SchemaVersion != 2 || m.MediaType != v1.MediaTypeImageManifest || len(m.Layers) != 1 {
-		return m, fmt.Errorf("%s: expected a single-layer OCI manifest", d.Digest)
+	if m.SchemaVersion != 2 || m.MediaType != v1.MediaTypeImageManifest || len(m.Layers) < 1 || len(m.Layers) > 4 {
+		return m, fmt.Errorf("%s: invalid OCI manifest or layer count", d.Digest)
 	}
 	return m, nil
 }
@@ -53,8 +53,8 @@ func (l *Layout) verifyImage(descriptor v1.Descriptor, want Expected) (Image, er
 	if err != nil {
 		return image, err
 	}
-	if m.Subject != nil || m.ArtifactType != "" {
-		return image, errors.New("expected runnable manifest")
+	if m.Subject != nil || m.ArtifactType != "" || len(m.Layers) != len(want.Entries) {
+		return image, fmt.Errorf("expected a runnable manifest with %d layers, got %d", len(want.Entries), len(m.Layers))
 	}
 	raw, err := l.blob(m.Config, v1.MediaTypeImageConfig)
 	if err != nil {
@@ -72,18 +72,21 @@ func (l *Layout) verifyImage(descriptor v1.Descriptor, want Expected) (Image, er
 		Labels: map[string]string{"io.fewerparts.debian.lock.sha256": want.LockSHA256, v1.AnnotationSource: Source},
 	}
 	if config.OS != "linux" || config.Architecture != arch || config.Variant != "" ||
-		!reflect.DeepEqual(config.Config, expected) || config.RootFS.Type != "layers" || len(config.RootFS.DiffIDs) != 1 ||
+		!reflect.DeepEqual(config.Config, expected) || config.RootFS.Type != "layers" || len(config.RootFS.DiffIDs) != len(m.Layers) ||
 		config.Created == nil || config.Created.Unix() != 0 {
 		return image, fmt.Errorf("%s: image config disagrees with linux/%s, nonroot defaults or lock %s", descriptor.Digest, arch, want.LockSHA256)
 	}
-	layer := m.Layers[0]
-	data, err := l.blob(layer, v1.MediaTypeImageLayerGzip)
-	if err != nil {
-		return image, err
+	var layers []inventory.Layer
+	for i, layer := range m.Layers {
+		data, err := l.blob(layer, v1.MediaTypeImageLayerGzip)
+		if err != nil {
+			return image, err
+		}
+		layers = append(layers, inventory.Layer{Digest: layer.Digest.String(), DiffID: config.RootFS.DiffIDs[i].String(), Data: data, Expected: want.Entries[i]})
 	}
 	header := inventory.Header{Format: 1, Platform: "linux/" + arch, Manifest: descriptor.Digest.String(), Config: m.Config.Digest.String(),
 		RecipeSHA256: want.RecipeSHA256, LockSHA256: want.LockSHA256}
-	result, err := inventory.Verify(header, []inventory.Layer{{Digest: layer.Digest.String(), DiffID: config.RootFS.DiffIDs[0].String(), Data: data, Expected: want.Entries}})
+	result, err := inventory.Verify(header, layers)
 	if err != nil {
 		return image, err
 	}
@@ -95,7 +98,7 @@ func (l *Layout) verifyProvenance(d, subject v1.Descriptor) (v1.Manifest, error)
 	if err != nil {
 		return m, err
 	}
-	if d.Platform == nil || d.Platform.OS != "unknown" || d.Platform.Architecture != "unknown" ||
+	if len(m.Layers) != 1 || d.Platform == nil || d.Platform.OS != "unknown" || d.Platform.Architecture != "unknown" ||
 		d.Annotations["vnd.docker.reference.type"] != "attestation-manifest" || d.Annotations["vnd.docker.reference.digest"] != subject.Digest.String() ||
 		m.ArtifactType != "application/vnd.docker.attestation.manifest.v1+json" || m.Subject == nil ||
 		m.Subject.Digest != subject.Digest || m.Subject.Size != subject.Size || m.Subject.MediaType != subject.MediaType {
@@ -148,7 +151,7 @@ func (l *Layout) Verify(expected []Expected) ([]Image, error) {
 			return nil, err
 		}
 		img.Provenance = att
-		for _, desc := range []v1.Descriptor{d, img.Manifest.Config, img.Manifest.Layers[0], att, m.Config, m.Layers[0]} {
+		for _, desc := range append([]v1.Descriptor{d, img.Manifest.Config, att, m.Config, m.Layers[0]}, img.Manifest.Layers...) {
 			seen[desc.Digest] = true
 		}
 		images = append(images, img)

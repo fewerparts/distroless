@@ -1,7 +1,7 @@
 # Debian inputs
 
 Run the commands below from the repository root with Go, Make, and `gpgv`.
-The [static recipe](../images/static.toml) selects data from Debian 13 main.
+The [family recipes](../images/) select 14 packages from Debian 13 main.
 The [amd64](trixie/amd64.lock.toml) and [arm64](trixie/arm64.lock.toml) locks
 record one [Debian Snapshot](https://snapshot.debian.org/) timestamp in UTC.
 Each archive uses the most recent import at or before that timestamp.
@@ -12,13 +12,20 @@ Each archive uses the most recent import at or before that timestamp.
 make check-locks
 make fetch
 make fetch OFFLINE=1
+make fetch IMAGE=cc
 ```
 
 `make check-locks` verifies the signed releases and their compressed package
-indexes. It resolves the recipe again and compares the resulting TOML byte for
-byte. `make fetch` includes this check, verifies the archives, reads their
+indexes. It resolves the complete family again and compares the resulting TOML
+byte for byte. `make fetch` includes this check, verifies the archives, reads their
 control records, and checks that every selected path and generator input has a
 match. It runs no maintainer scripts and writes no root filesystem.
+
+`make fetch` downloads only the selected image's packages. `IMAGE=cc`
+stages all four. Each platform's image label and inventory use the SHA-256
+of the canonical TOML lock filtered to its own packages, including the same
+authenticated snapshot metadata. Changes to compiler package entries never
+enter the data-only image's lock.
 
 Use `PLATFORM=linux/amd64` or `PLATFORM=linux/arm64` with either command to
 download inputs for one target. The CLI always checks that both lockfiles
@@ -41,7 +48,8 @@ the cache and rerun the online command. Keep the reviewed lock intact.
 ```sh
 make lock
 git diff -- packages/trixie
-make check
+make affected BASE=main
+make check-family
 ```
 
 The default is 00:00 UTC on the previous day to allow time for snapshot
@@ -50,7 +58,7 @@ Updates require fresh metadata and resolve both architectures before writing
 either lock. Use `make check-locks` for historical replay.
 
 The CLI reports added, removed, upgraded, and downgraded packages, changes
-to source versions, origins, digests, and dependencies, and the affected image.
+to source versions, origins, digests, and dependencies, and the affected images.
 Review changes to the package set, origins, downgrades, and replacements at
 the same version especially carefully. Commit the two generated files together.
 
@@ -60,6 +68,9 @@ the exact Debian `Depends` and `Pre-Depends` fields for review. For example,
 process also uses tools such as `awk`, `openssl`, and `debconf`. We read
 data directly and generate the bundle in Go, so these tools do not become
 image inputs. A changed dependency field stops resolution for review.
+`depends_arm64` records the platform-specific dependency declarations for
+`zlib1g` and `libstdc++6`. See [runtime coverage](../docs/family.md)
+for libraries omitted from this curated subset.
 
 ## Authentication
 

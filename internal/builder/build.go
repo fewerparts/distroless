@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,28 +13,33 @@ import (
 	"github.com/fewerparts/distroless/internal/debian"
 	"github.com/fewerparts/distroless/internal/engine"
 	"github.com/fewerparts/distroless/internal/inventory"
+	"github.com/fewerparts/distroless/internal/recipe"
 	"github.com/fewerparts/distroless/internal/rootfs"
 )
 
 type Export struct {
 	Target   debian.Target
-	Expected []inventory.Entry
+	Expected [][]inventory.Entry
 	OCI      []byte
 }
 
-func Build(ctx context.Context, recipe []byte, targets []debian.Target, offline bool, log io.Writer) ([]Export, error) {
+func Build(ctx context.Context, rawRecipe []byte, targets []debian.Target, offline bool, log io.Writer) ([]Export, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	plan, err := bake(targets)
 	if err != nil {
 		return nil, err
 	}
-	source, err := os.ReadFile("build/static.Dockerfile")
+	r, err := recipe.Decode(bytes.NewReader(rawRecipe))
 	if err != nil {
 		return nil, err
 	}
-	if string(source) != dockerfile {
-		return nil, errors.New("unexpected static Dockerfile")
+	source, err := os.ReadFile("build/" + r.Name + ".Dockerfile")
+	if err != nil {
+		return nil, err
+	}
+	if string(source) != dockerfile(r.Name) {
+		return nil, fmt.Errorf("unexpected %s Dockerfile", r.Name)
 	}
 	docker, err := engine.Open(ctx)
 	if err != nil {
@@ -58,10 +62,10 @@ func Build(ctx context.Context, recipe []byte, targets []debian.Target, offline 
 		return nil, err
 	}
 	defer docker.Remove("image", "rm", name)
-	archives := map[string][]byte{}
+	archives := map[string][][]byte{}
 	var exports []Export
 	for _, t := range targets {
-		input, err := json.Marshal(rootfs.Request{Recipe: recipe, Target: t})
+		input, err := json.Marshal(rootfs.Request{Recipe: rawRecipe, Target: t})
 		if err != nil {
 			return nil, err
 		}
@@ -69,15 +73,19 @@ func Build(ctx context.Context, recipe []byte, targets []debian.Target, offline 
 		if err != nil {
 			return nil, fmt.Errorf("assemble linux/%s: %w", t.Architecture, err)
 		}
-		var layer rootfs.Archive
-		if err := json.Unmarshal(raw, &layer); err != nil {
+		var layers []rootfs.Archive
+		if err := json.Unmarshal(raw, &layers); err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(log, "linux/%s: assembled %d entries from verified archives offline\n", t.Architecture, len(layer.Entries))
-		archives[t.Architecture] = layer.Tar
-		exports = append(exports, Export{Target: t, Expected: layer.Entries})
+		var expected [][]inventory.Entry
+		for i, layer := range layers {
+			fmt.Fprintf(log, "linux/%s: assembled layer %d with %d entries from verified archives offline\n", t.Architecture, i, len(layer.Entries))
+			archives[t.Architecture] = append(archives[t.Architecture], layer.Tar)
+			expected = append(expected, layer.Entries)
+		}
+		exports = append(exports, Export{Target: t, Expected: expected})
 	}
-	inputs, err := contextTar(plan, source, archives)
+	inputs, err := contextTar(r.Name, plan, source, archives)
 	if err != nil {
 		return nil, err
 	}

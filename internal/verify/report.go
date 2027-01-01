@@ -22,7 +22,7 @@ func (r Report) print(out io.Writer, path string) {
 				p.Stats.Paths, p.Stats.Compressed, p.Budget.MaxCompressed, p.Changes.Delta.Compressed, p.Stats.Uncompressed, p.Budget.MaxUncompressed, p.Changes.Delta.Uncompressed)
 			base := p.Changes.Baseline
 			if base == "" {
-				base = "initial inventory, size vs Phase 3"
+				base = "initial inventory, size vs reviewed baseline"
 			}
 			fmt.Fprintf(out, "    %s — %d added, %d modified, %d removed\n", base, p.Changes.Added, p.Changes.Modified, p.Changes.Removed)
 			for _, name := range slices.Sorted(maps.Keys(p.Changes.Packages)) {
@@ -41,6 +41,9 @@ func (r Report) print(out io.Writer, path string) {
 		}
 		if p.Runtime != nil {
 			fmt.Fprintf(out, "    fixture %s as %d:%d, %d roots, cwd %s\n", p.Runtime.Fixture, p.Runtime.UID, p.Runtime.GID, p.Runtime.TrustedRoots, p.Runtime.WorkingDir)
+			for _, name := range slices.Sorted(maps.Keys(p.Runtime.Dynamic)) {
+				fmt.Fprintf(out, "    %s fixture %s pass\n", name, p.Runtime.Dynamic[name])
+			}
 		}
 		if os.Getenv("GITHUB_ACTIONS") == "true" {
 			data, _ := json.Marshal(p)

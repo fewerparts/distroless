@@ -23,7 +23,10 @@ var generators []byte
 //go:embed assemble.go
 var assembler []byte
 
-var revision = "sha256:" + inventory.Hash(append(generators, assembler...))
+//go:embed libraries.go
+var libraries []byte
+
+var revision = "sha256:" + inventory.Hash(bytes.Join([][]byte{generators, assembler, libraries}, nil))
 
 func generated(name, rule string, inputs ...inventory.Input) inventory.Origin {
 	return inventory.Origin{Generator: name, Revision: revision, Rule: rule, Inputs: inputs}

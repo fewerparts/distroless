@@ -32,11 +32,12 @@ type User struct {
 }
 
 type Package struct {
-	Name       string   `toml:"name"`
-	Reason     string   `toml:"reason"`
-	Paths      []string `toml:"paths"`
-	Depends    string   `toml:"depends"`
-	PreDepends string   `toml:"pre_depends"`
+	Name         string   `toml:"name"`
+	Reason       string   `toml:"reason"`
+	Paths        []string `toml:"paths"`
+	Depends      string   `toml:"depends"`
+	PreDepends   string   `toml:"pre_depends"`
+	DependsARM64 string   `toml:"depends_arm64,omitempty"`
 }
 
 type Entry struct {
@@ -49,17 +50,8 @@ type Entry struct {
 
 func Decode(r io.Reader) (Recipe, error) {
 	var recipe Recipe
-	meta, err := toml.NewDecoder(r).Decode(&recipe)
-	if err != nil {
+	if err := decode(r, &recipe); err != nil {
 		return Recipe{}, err
-	}
-	if unknown := meta.Undecoded(); len(unknown) > 0 {
-		return Recipe{}, fmt.Errorf("unknown field %q", unknown[0])
-	}
-	for _, key := range meta.Keys() {
-		if name := key.String(); name != strings.ToLower(name) {
-			return Recipe{}, fmt.Errorf("field %q must be lowercase", name)
-		}
 	}
 	if err := recipe.validate(); err != nil {
 		return Recipe{}, err
@@ -67,9 +59,25 @@ func Decode(r io.Reader) (Recipe, error) {
 	return recipe, nil
 }
 
+func decode(r io.Reader, dst any) error {
+	meta, err := toml.NewDecoder(r).Decode(dst)
+	if err != nil {
+		return err
+	}
+	if unknown := meta.Undecoded(); len(unknown) > 0 {
+		return fmt.Errorf("unknown field %q", unknown[0])
+	}
+	for _, key := range meta.Keys() {
+		if name := key.String(); name != strings.ToLower(name) {
+			return fmt.Errorf("field %q must be lowercase", name)
+		}
+	}
+	return nil
+}
+
 func (r Recipe) validate() error {
-	if r.Name != "static" {
-		return errors.New("name must be \"static\"")
+	if !slices.Contains(Images, r.Name) {
+		return fmt.Errorf("name must be one of %v", Images)
 	}
 	if r.Suite != "trixie" {
 		return errors.New("suite must be \"trixie\"")
@@ -83,7 +91,7 @@ func (r Recipe) validate() error {
 	if r.User.GID != NonrootID {
 		return fmt.Errorf("user.gid must be %d", NonrootID)
 	}
-	if err := validatePackages(r.Packages); err != nil {
+	if err := validatePackages(r.Name, r.Packages); err != nil {
 		return err
 	}
 	if err := validateEntries("file", r.Files, map[string]Entry{
@@ -105,7 +113,7 @@ func (r Recipe) validate() error {
 	})
 }
 
-func validatePackages(packages []Package) error {
+func validatePackages(image string, packages []Package) error {
 	required := map[string][]string{
 		"base-files":      {"/etc/debian_version", "/etc/os-release", "/usr/lib/os-release"},
 		"ca-certificates": {},
@@ -114,10 +122,15 @@ func validatePackages(packages []Package) error {
 		"tzdata":          {"/usr/share/zoneinfo/"},
 		"tzdata-legacy":   {"/usr/share/zoneinfo/"},
 	}
+	for name, paths := range runtimePaths() {
+		if PackageLayer(name) < len(Layers(image)) {
+			required[name] = paths
+		}
+	}
 	seen := make(map[string]bool)
 	for i, pkg := range packages {
 		if _, ok := required[pkg.Name]; !ok {
-			return fmt.Errorf("package[%d].name: %q is not an approved static package", i, pkg.Name)
+			return fmt.Errorf("package[%d].name: %q is not an approved %s package", i, pkg.Name, image)
 		}
 		if seen[pkg.Name] {
 			return fmt.Errorf("package[%d].name: duplicate package %q", i, pkg.Name)
@@ -133,7 +146,14 @@ func validatePackages(packages []Package) error {
 		}
 	}
 	for i, pkg := range packages {
-		want := append(required[pkg.Name], "/usr/share/doc/"+pkg.Name+"/copyright")
+		doc := "/usr/share/doc/" + pkg.Name
+		if PackageLayer(pkg.Name) != 3 || pkg.Name == "gcc-14-base" {
+			doc += "/copyright"
+		}
+		want := append(required[pkg.Name], doc)
+		if pkg.DependsARM64 != "" && pkg.Name != "zlib1g" && pkg.Name != "libstdc++6" {
+			return fmt.Errorf("unexpected arm64 dependency override for %s", pkg.Name)
+		}
 		slices.Sort(want)
 		if !slices.Equal(slices.Sorted(slices.Values(pkg.Paths)), want) {
 			return fmt.Errorf("package[%d].paths for %s must contain exactly %q", i, pkg.Name, want)

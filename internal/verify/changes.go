@@ -43,7 +43,7 @@ type previous struct {
 	files    map[string]inventory.Entry
 }
 
-func loadPrevious(dir, arch string, b Budget) (previous, error) {
+func loadPrevious(dir, image, arch string, b Budget) (previous, error) {
 	before := previous{size: oci.Size{Compressed: b.BaselineCompressed, Uncompressed: b.BaselineUncompressed}}
 	if dir == "" {
 		return before, nil
@@ -56,8 +56,8 @@ func loadPrevious(dir, arch string, b Budget) (previous, error) {
 	if err := json.Unmarshal(raw, &report); err != nil {
 		return before, err
 	}
-	if report.Format != 1 || report.Image != "static" || report.Status != "pass" || report.Command != "verify" {
-		return before, errors.New("expected a successful static verification report v1 as baseline")
+	if report.Format != 1 || report.Image != image || report.Status != "pass" || report.Command != "verify" {
+		return before, errors.New("expected a successful verification report v1 for the same image as baseline")
 	}
 	for _, p := range report.Platforms {
 		if p.Platform != "linux/"+arch {
@@ -102,7 +102,7 @@ func readPrevious(p Platform, data []byte) (previous, error) {
 		} else if err != nil {
 			return before, err
 		}
-		if r.Platform != h.Platform || r.Digest != p.Layer || r.Layer != 0 || r.Path == "" || before.files[r.Path].Path != "" {
+		if r.Platform != h.Platform || r.Layer < 0 || r.Layer >= len(p.OrderedLayers()) || r.Digest != p.OrderedLayers()[r.Layer].Digest || r.Path == "" || (before.files[r.Path].Path != "" && !inventory.SameDirectory(before.files[r.Path], r.Entry)) {
 			return before, fmt.Errorf("unexpected baseline entry %s", r.Path)
 		}
 		if pkg := r.Origin.Package; pkg != nil {

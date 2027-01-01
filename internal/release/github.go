@@ -176,7 +176,7 @@ func pull(ctx context.Context, name string, r receipt, arch string, checkRolling
 	if err := anonymous(ctx, name, append(refs, proofTag(d), img.Descriptor.Digest.String())...); err != nil {
 		return err
 	}
-	_, err = probe.TestImage(ctx, r.Layout, img)
+	_, err = probe.TestImage(ctx, r.Layout, img, r.statement.Image)
 	return err
 }
 

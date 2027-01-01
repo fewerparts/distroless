@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"time"
 
@@ -54,7 +55,7 @@ func (p *Platform) check(name string, err error) error {
 	p.Checks[name] = "pass"
 	if err != nil {
 		p.Checks[name] = "fail"
-		return fmt.Errorf("static %s %s %s: %w", p.Platform, p.Manifest, name, err)
+		return fmt.Errorf("%s %s %s: %w", p.Platform, p.Manifest, name, err)
 	}
 	return nil
 }
@@ -124,7 +125,7 @@ func (r *Report) run(ctx context.Context, opts Options, recipe recipe.Recipe, ra
 		for i, target := range targets {
 			p := &r.Platforms[i]
 			p.Budget = limits[target.Architecture]
-			prev, err := loadPrevious(opts.Baseline, target.Architecture, p.Budget)
+			prev, err := loadPrevious(opts.Baseline, recipe.Name, target.Architecture, p.Budget)
 			if err != nil {
 				return p.check("size", err)
 			}
@@ -172,7 +173,7 @@ func (r *Report) run(ctx context.Context, opts Options, recipe recipe.Recipe, ra
 		}
 		native = true
 		p := &r.Platforms[i]
-		run, err := probe.TestImage(ctx, c.Layout, img)
+		run, err := probe.TestImage(ctx, c.Layout, img, r.Image)
 		p.Runtime = &run
 		if err := p.check("runtime", err); err != nil {
 			return err
@@ -227,7 +228,7 @@ func (r *Report) checkInventories(c *candidate.Candidate, dir string) error {
 func reproduces(want, got *candidate.Candidate, i int) error {
 	a, b := want.Summary.Platforms[i], got.Summary.Platforms[i]
 	a.Provenance, b.Provenance = "", ""
-	if a != b {
+	if !reflect.DeepEqual(a, b) {
 		return fmt.Errorf("runnable image or inventory changed: expected %+v, got %+v", a, b)
 	}
 	if !bytes.Equal(want.Images[i].Inventory.Data, got.Images[i].Inventory.Data) {

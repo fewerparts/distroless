@@ -114,3 +114,29 @@ func TestInventoryReportsMissingGeneratorInput(t *testing.T) {
 		t.Fatalf("wrong platform: %v", err)
 	}
 }
+
+func TestOnlyIdenticalDirectoriesCanRecur(t *testing.T) {
+	h := Header{Format: 1, Platform: "linux/amd64"}
+	dir := Entry{Path: "/lib", Type: "directory", Mode: 0o755, Origin: Origin{Rule: "loader"}}
+	file := Entry{Path: "/lib/libc", Type: "file", Mode: 0o644, Size: 1, SHA256: Hash([]byte("c"))}
+	entries := []testEntry{{tar.Header{Name: "lib/", Mode: 0o755, Typeflag: tar.TypeDir}, ""}, {tar.Header{Name: "lib/libc", Mode: 0o644, Typeflag: tar.TypeReg}, "c"}}
+	first := layer(t, entries, []Entry{dir, file})
+	second := layer(t, entries[:1], []Entry{dir})
+	result, err := Verify(h, []Layer{first, second})
+	if err != nil || len(result.Records) != 3 || result.Stats.Paths != 2 {
+		t.Fatal(result.Stats, err)
+	}
+	if _, err = Verify(h, []Layer{first, first}); err == nil {
+		t.Fatal("accepted a replaced file")
+	}
+	dir.Mode = 0o700
+	entries[0].header.Mode = 0o700
+	if _, err = Verify(h, []Layer{first, layer(t, entries[:1], []Entry{dir})}); err == nil {
+		t.Fatal("accepted changed directory mode")
+	}
+	dir.Mode, entries[0].header.Mode = 0o755, 0o755
+	dir.Origin.Rule = "different"
+	if _, err = Verify(h, []Layer{first, layer(t, entries[:1], []Entry{dir})}); err == nil {
+		t.Fatal("accepted changed directory origin")
+	}
+}

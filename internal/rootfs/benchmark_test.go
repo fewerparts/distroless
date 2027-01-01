@@ -207,10 +207,11 @@ func fixture(t *testing.T, name string) (tree, inventory.Header, inventory.Layer
 		if err != nil {
 			t.Fatal(err)
 		}
-		files, err := plan(Request{Recipe: raw, Target: targets[0]})
+		layers, err := plan(Request{Recipe: raw, Target: targets[0]})
 		if err != nil {
 			t.Fatal(err)
 		}
+		files := layers[0]
 		archive, err := files.write(true)
 		if err != nil {
 			t.Fatal(err)

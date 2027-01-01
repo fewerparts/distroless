@@ -35,6 +35,11 @@ The seed uses the authenticated 2026-11-01 snapshot in a disposable checkout.
 The next snapshot updates `base-files` from `13.8+deb13u7` to `13.8+deb13u8`
 on each platform. The static upgrade must advance a package on each platform
 without any downgrade. A rollback skips staging, building and signing.
+For `base-nossl`, `base` and `cc`, dispatch `release` with `expected=none`
+and the first available dated tag in each package. Record both native
+checks per image. Use the current locked `static` dated release for shared
+layer comparisons even when the rolling tag has been restored to the seed.
+
 The usage job reports the elapsed interval and sum of completed runner seconds
 excluding itself. The publish job records the unique compressed blobs plus
 manifests, evidence and index bytes for one release. GHCR may deduplicate

@@ -1,7 +1,7 @@
 # Contributing to Fewer Parts Distroless
 
 Use a short-lived branch and open a pull request against `main`. Keep recipe,
-test, and documentation changes together. Run `make check` before requesting
+test, and documentation changes together. Run `make check-family` before requesting
 review. GitHub Actions runs the same command on native Linux amd64 and arm64
 runners with read-only repository access.
 
@@ -10,7 +10,8 @@ runners with read-only repository access.
 Use Go 1.26 or newer, GNU Make, and GnuPG's `gpgv` from the repository root.
 On Debian and Ubuntu, install the `gpgv` package. On macOS, Homebrew's
 `gnupg` includes `gpgv`. Builds require a local Linux Docker engine with
-the host CPU architecture. See [building static](build/README.md).
+the host CPU architecture. Dynamic runtime probes also require C and C++ compilers on
+Linux or Zig on macOS. See [building locally](build/README.md).
 
 | Command | Purpose |
 | --- | --- |
@@ -18,7 +19,11 @@ the host CPU architecture. See [building static](build/README.md).
 | `make validate` | Validate `images/static.toml` for both platforms |
 | `make test` | Run Go tests, including offline Debian fixtures |
 | `make lint` | Check gofmt, module consistency, and go vet |
-| `make check` | Run the native CI sequence, including two clean rebuilds, benchmarks and reference checks |
+| `make check IMAGE=base` | Verify a single image with two clean rebuilds |
+| `make check-family` | Run the native CI sequence, including shared layers, benchmarks and the static reference |
+| `make shared` | Reinspect all four local indexes and check shared layers by platform |
+| `make affected BASE=main` | Print images affected by changes since a Git commit |
+| `make test-release` | Exercise gates locally using verified dual-platform output |
 | `make tools` | Stage pinned BuildKit and Buildx binaries |
 | `make build` | Export a local scratch OCI archive and file inventories |
 | `make inspect` | Reconstruct expectations and check the archive against the inventories |
@@ -51,7 +56,7 @@ usage errors. Errors go to standard error and include the recipe path.
 See [Debian inputs](packages/README.md) for cache layout, trust, and
 the review procedure for a lock update.
 
-## Static recipe
+## Recipes
 
 Use [images/static.toml](images/static.toml) as the complete example. Field
 names are lowercase. Unknown keys and tables fail validation. All images start
@@ -67,7 +72,12 @@ from scratch, so there is no configurable parent image or registry reference.
 | `[[directory]]` | Absolute `path`, numeric `mode`, and nonblank `reason` |
 
 The [validator](internal/recipe/recipe.go) checks the exact package set,
-generated paths, and permissions approved for the initial image. An intentional
+generated paths, and permissions approved for each image. The other three
+TOML files each declare a name and the packages introduced at that layer.
+The CLI combines them in [the fixed order](internal/recipe/family.go).
+Use `{triplet}`, `{loader}` and `{loader_link}` only at the approved paths.
+The package-specific `depends_arm64` field records a different ARM dependency
+when Debian requires it. An intentional
 contract change needs a matching validator and test update. Reviewers should
 check that each reason explains a concrete runtime need.
 

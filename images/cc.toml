@@ -1,0 +1,25 @@
+name = "cc"
+
+[[package]]
+name = "gcc-14-base"
+reason = "Retain the GCC runtime license shared by the three compiler runtime packages"
+paths = ["/usr/share/doc/gcc-14-base/copyright"]
+
+[[package]]
+name = "libgcc-s1"
+reason = "Provide GCC exception handling and stack unwinding"
+paths = ["/usr/lib/{triplet}/libgcc_s.so.1", "/usr/share/doc/libgcc-s1"]
+depends = "gcc-14-base (= 14.2.0-19), libc6 (>= 2.35)"
+
+[[package]]
+name = "libgomp1"
+reason = "Run applications linked to GNU OpenMP"
+paths = ["/usr/lib/{triplet}/libgomp.so.1", "/usr/lib/{triplet}/libgomp.so.1.0.0", "/usr/share/doc/libgomp1"]
+depends = "gcc-14-base (= 14.2.0-19), libc6 (>= 2.38)"
+
+[[package]]
+name = "libstdc++6"
+reason = "Run applications linked to the GNU C++ standard library"
+paths = ["/usr/lib/{triplet}/libstdc++.so.6", "/usr/lib/{triplet}/libstdc++.so.6.0.33", "/usr/share/doc/libstdc++6"]
+depends = "gcc-14-base (= 14.2.0-19), libc6 (>= 2.38), libgcc-s1 (>= 4.3)"
+depends_arm64 = "gcc-14-base (= 14.2.0-19), libc6 (>= 2.38), libgcc-s1 (>= 4.5)"

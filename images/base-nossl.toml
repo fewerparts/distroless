@@ -1,0 +1,21 @@
+name = "base-nossl"
+
+[[package]]
+name = "libc6"
+reason = "Run glibc-linked binaries with the native loader, NSS and resolver"
+paths = [
+  "/usr/{loader_link}",
+  "/usr/lib/{triplet}/{loader}",
+  "/usr/lib/{triplet}/libc.so.6",
+  "/usr/lib/{triplet}/libdl.so.2",
+  "/usr/lib/{triplet}/libm.so.6",
+  "/usr/lib/{triplet}/libmvec.so.1",
+  "/usr/lib/{triplet}/libnss_dns.so.2",
+  "/usr/lib/{triplet}/libnss_files.so.2",
+  "/usr/lib/{triplet}/libpthread.so.0",
+  "/usr/lib/{triplet}/libresolv.so.2",
+  "/usr/lib/{triplet}/librt.so.1",
+  "/usr/lib/{triplet}/libutil.so.1",
+  "/usr/share/doc/libc6/copyright",
+]
+depends = "libgcc-s1"
