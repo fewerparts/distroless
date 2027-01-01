@@ -32,7 +32,7 @@ func (a Artifact) Read(ctx context.Context, offline bool) ([]byte, error) {
 	var src io.ReadCloser
 	switch {
 	case miss && offline:
-		return nil, fmt.Errorf("offline tool cache miss for %s, run make tools", a.Filename)
+		return nil, fmt.Errorf("offline tool cache miss for %s, stage the required tools first", a.Filename)
 	case miss:
 		req, err := http.NewRequestWithContext(ctx, "GET", "https://github.com/"+a.Release+"/"+a.Filename, nil)
 		if err != nil {

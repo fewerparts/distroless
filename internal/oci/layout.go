@@ -27,6 +27,10 @@ func New() *Layout {
 }
 
 func Read(data []byte) (*Layout, error) {
+	return read(data, false)
+}
+
+func read(data []byte, dockerCopy bool) (*Layout, error) {
 	l := New()
 	r := tar.NewReader(bytes.NewReader(data))
 	seen := map[string]bool{}
@@ -37,6 +41,12 @@ func Read(data []byte) (*Layout, error) {
 		}
 		if err != nil {
 			return nil, err
+		}
+		if dockerCopy {
+			if h.Typeflag == tar.TypeDir && h.Name == "./" {
+				continue
+			}
+			h.Name = strings.TrimPrefix(h.Name, "./")
 		}
 		if h.Typeflag == tar.TypeDir && (h.Name == "blobs/" || h.Name == "blobs/sha256/") {
 			continue
@@ -124,7 +134,7 @@ func Combine(exports ...[]byte) ([]byte, error) {
 	return l.Tar()
 }
 
-func (l *Layout) Tar() ([]byte, error) {
+func (l *Layout) Files() (map[string][]byte, error) {
 	index, err := json.Marshal(l.Index)
 	if err != nil {
 		return nil, err
@@ -135,6 +145,14 @@ func (l *Layout) Tar() ([]byte, error) {
 			return nil, fmt.Errorf("invalid digest %s", d)
 		}
 		files["blobs/sha256/"+d.Encoded()] = b
+	}
+	return files, nil
+}
+
+func (l *Layout) Tar() ([]byte, error) {
+	files, err := l.Files()
+	if err != nil {
+		return nil, err
 	}
 	return TarFiles(files)
 }

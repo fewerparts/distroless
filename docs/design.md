@@ -751,6 +751,9 @@ during assembly.
 
 ### Phase 4 — Verify the first image
 
+See the [verification guide](verification.md) for local and native CI checks,
+reports, benchmarks and the isolated comparison.
+
 Build the same static Go fixture for both architectures. Run it against each
 candidate natively, then repeat it against the matching pinned reference in
 the isolated comparison job.

@@ -6,10 +6,11 @@ Fewer Parts will offer a small set of Debian-based images that run as nonroot
 by default. We’ll publish the build recipe and exact package versions for each
 image so you can inspect its contents and rebuild it locally.
 
-**Phase 3** builds the [static recipe](images/static.toml) locally for Linux
-amd64 and arm64. One OCI index contains both runnable manifests and BuildKit
-provenance. Each platform has a separate inventory that traces every path
-to a verified package or a reviewed generator.
+**Phase 4** verifies the [static recipe](images/static.toml) on native Linux
+amd64 and arm64. Each local OCI archive contains both runnable manifests and
+BuildKit provenance by default. Every file traces to a verified package or a
+reviewed generator. The [verification guide](docs/verification.md) covers
+runtime checks, reproducibility and the pinned reference comparison.
 
 ## Quick start
 
@@ -29,7 +30,8 @@ make inspect OFFLINE=1
 Find the OCI archive at `out/static/oci.tar`, alongside `build.json` and the
 compressed file inventories. See [local builds](build/README.md) for the
 isolation model and how to inspect a path. Run `make check` for the full CI
-sequence on a native Linux Docker engine. Use `make validate test lint` for
+sequence, including a Trivy database download and a separate pinned reference
+comparison. Use `make validate test lint` for
 quick checks without Docker. To work on one target, use
 
 ```sh
@@ -97,26 +99,27 @@ Authenticated Debian metadata -> committed locks for amd64 and arm64
 BuildKit and Buildx Bake package the local archives for both architectures.
 Assembly and export run offline once the tools and verified inputs are available.
 
-## Planned build commands
+## Verification
 
-Later phases will add `make scan` for Trivy and `make verify` for release checks.
-The default build will use the committed locks for both
-architectures. Runtime tests will run on the native architecture.
+After building, run
 
-## Planned verification
+```sh
+make scan-tools
+make verify OFFLINE=1
+make benchmark
+make compare
+```
 
-`make verify` will run the same Go checks used in CI and explain failures by
-image, platform, and path. Each package needs a reason in the recipe. Reviews
-will show dependency changes and image size growth against the last release.
-Unexplained files, missing expected packages, or exceeded size limits will
-block publication.
+`make verify` inspects the archive, checks size limits, reconciles Trivy and
+Syft with the verified Debian inputs and compares two clean offline rebuilds.
+It runs a static Go fixture on the host architecture. See
+`out/static/verification.json` for results and pending checks on the other
+architecture. Use `make scan` to refresh scanner results independently.
 
-From the first release, each architecture will have a signed
-[file inventory](docs/design.md#file-inventory) and verification report.
-The Go tooling will generate and verify the inventory automatically. It will
-ship as a compressed release artifact, adding no bytes to the runtime layers.
-For example, the entry for `/etc/ssl/certs/ca-certificates.crt` will identify
-the generator, its certificate inputs, and the layer containing the bundle.
+Only `make compare` and the online `make check` that invokes it fetch the
+[pinned reference](internal/comparison/pull.go). The reference never enters
+image assembly. The current reports and inventories are unsigned. Phase 5
+will rehearse signing and recovery in a private registry.
 
 ## Planned distribution
 
@@ -160,8 +163,8 @@ SECURITY.md                   # Future reporting channel and support commitments
 LICENSE                       # Apache-2.0 license for project code
 ```
 
-The CLI, recipe, package locks, offline build, tests, and CI workflow are
-present. Release policy and publication will follow in later phases.
+The CLI, recipe, package locks, offline build, verification, tests and native CI
+are present. Release policy and publication will follow in later phases.
 
 ## Maintenance model
 

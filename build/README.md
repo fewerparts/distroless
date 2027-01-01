@@ -13,7 +13,9 @@ make inspect OFFLINE=1
 `make build` also works from a cold checkout with network access for tools,
 Go modules, and [verified Debian inputs](../packages/README.md). Only
 `make lock` refreshes the locks. `make check` stages the inputs before running
-the build and inspection offline. For disconnected development, stage Go
+the build and verification offline. The online check also runs an isolated
+[reference comparison](../docs/verification.md#reference-comparison).
+For disconnected development, stage Go
 modules with the same toolchain first. The pinned BuildKit and Buildx Linux
 release binaries live under `.cache/tools/` by content digest.
 
