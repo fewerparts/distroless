@@ -15,7 +15,7 @@ type Budget struct {
 	MaxUncompressed      int64 `toml:"max_uncompressed" json:"max_uncompressed"`
 }
 
-func budgets(path string) (map[string]Budget, error) {
+func Budgets(path string) (map[string]Budget, error) {
 	var policy map[string]Budget
 	meta, err := toml.DecodeFile(path, &policy)
 	if err != nil {
@@ -33,7 +33,7 @@ func budgets(path string) (map[string]Budget, error) {
 	return policy, nil
 }
 
-func (b Budget) check(s inventory.Stats) error {
+func (b Budget) Check(s inventory.Stats) error {
 	if s.Compressed <= 0 || s.Uncompressed <= 0 || s.Compressed > b.MaxCompressed || s.Uncompressed > b.MaxUncompressed {
 		return fmt.Errorf("expected at most %d compressed / %d uncompressed bytes, got %d / %d", b.MaxCompressed, b.MaxUncompressed, s.Compressed, s.Uncompressed)
 	}

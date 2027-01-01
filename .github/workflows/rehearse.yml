@@ -1,0 +1,232 @@
+name: Private release rehearsal
+run-name: ${{ inputs.mode }} ${{ inputs.image }} ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Seed static once, release current locks, or restore an earlier dated tag
+        required: true
+        type: choice
+        options: [seed, release, rollback]
+      image:
+        description: Private rehearsal image
+        required: true
+        type: choice
+        options: [static]
+      tag:
+        description: "Dated tag (debian13-YYYYMMDD.N)"
+        required: true
+        type: string
+      expected:
+        description: "Current debian13 digest (sha256:...) or none for the first release"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-release-${{ inputs.image }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ${{ inputs.image }}
+  MODE: ${{ inputs.mode }}
+  TAG: ${{ inputs.tag }}
+  EXPECTED: ${{ inputs.expected }}
+
+jobs:
+  stage:
+    if: github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main' && inputs.mode != 'rollback'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: &writer
+      contents: read
+      packages: write
+    outputs:
+      index: ${{ steps.upload.outputs.index }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &setup
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - &prepare
+        name: Prepare the reviewed tool and locks
+        run: |
+          if [ "$MODE" = seed ]; then
+            cp tests/release/previous/*.lock.toml packages/trixie/
+          fi
+          go build -o "$RUNNER_TEMP/rehearse" ./cmd/rehearse
+      - run: make tools fetch && make build OFFLINE=1
+      - id: upload
+        env: &token
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/rehearse" stage'
+
+  native:
+    needs: stage
+    strategy: &both
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions: *writer
+    env:
+      NATIVE_ARCH: ${{ matrix.arch }}
+      INDEX: ${{ needs.stage.outputs.index }}
+    steps:
+      - *checkout
+      - *setup
+      - *prepare
+      - run: make tools fetch scan-tools
+      - run: '"$RUNNER_TEMP/rehearse" fetch'
+        env: *token
+      - run: make verify OFFLINE=1
+      - run: '"$RUNNER_TEMP/rehearse" report'
+        env: *token
+
+  sign:
+    needs: [stage, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - *checkout
+      - *setup
+      - *prepare
+      - run: make fetch
+      - run: '"$RUNNER_TEMP/rehearse" sign'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INDEX: ${{ needs.stage.outputs.index }}
+
+  publish:
+    needs: [stage, sign]
+    if: >-
+      !cancelled() && github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main' &&
+      (inputs.mode == 'rollback' || needs.sign.result == 'success')
+    permissions: *writer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      index: ${{ steps.publish.outputs.index }}
+    steps:
+      - *checkout
+      - *setup
+      - *prepare
+      - id: publish
+        run: '"$RUNNER_TEMP/rehearse" publish'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INDEX: ${{ needs.stage.outputs.index }}
+
+  dated:
+    needs: publish
+    if: "!cancelled() && needs.publish.result == 'success'"
+    strategy: *both
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions: &reader
+      contents: read
+      packages: read
+    steps:
+      - *checkout
+      - *setup
+      - *prepare
+      - run: '"$RUNNER_TEMP/rehearse" dated'
+        env: &pull
+          GITHUB_TOKEN: ${{ github.token }}
+          INDEX: ${{ needs.publish.outputs.index }}
+          NATIVE_ARCH: ${{ matrix.arch }}
+
+  move:
+    needs: [publish, dated]
+    if: "!cancelled() && needs.dated.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: *writer
+    steps:
+      - *checkout
+      - *setup
+      - *prepare
+      - run: '"$RUNNER_TEMP/rehearse" move'
+        env: &move
+          GITHUB_TOKEN: ${{ github.token }}
+          INDEX: ${{ needs.publish.outputs.index }}
+
+  rolling:
+    needs: [publish, move]
+    if: "!cancelled() && needs.move.result == 'success'"
+    strategy: *both
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions: *reader
+    steps:
+      - *checkout
+      - *setup
+      - *prepare
+      - run: '"$RUNNER_TEMP/rehearse" rolling'
+        env: *pull
+
+  restore:
+    needs: [publish, move, rolling]
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      (needs.move.result == 'failure' || needs.rolling.result == 'failure')
+    permissions: *writer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *setup
+      - *prepare
+      - run: '"$RUNNER_TEMP/rehearse" restore'
+        env: *move
+
+  restored:
+    needs: [publish, restore]
+    if: "!cancelled() && needs.restore.result == 'success'"
+    strategy: *both
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions: *reader
+    steps:
+      - *checkout
+      - *setup
+      - *prepare
+      - run: '"$RUNNER_TEMP/rehearse" restored'
+        env: *pull
+
+  usage:
+    needs: [rolling, restored]
+    if: "!cancelled() && github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main'"
+    permissions:
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Measure completed jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+          jq -r '
+            [.jobs[] | select(.conclusion != "skipped" and .completed_at != null) |
+              {start:(.started_at|fromdate), end:(.completed_at|fromdate)}] |
+            if length == 0 then error("no completed jobs") else
+              "Elapsed \((map(.end)|max)-(map(.start)|min)) s, runners \(map(.end-.start)|add) s over \(length) completed jobs"
+            end' >> "$GITHUB_STEP_SUMMARY"

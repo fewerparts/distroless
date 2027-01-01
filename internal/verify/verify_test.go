@@ -17,12 +17,12 @@ import (
 )
 
 func TestSizeLimits(t *testing.T) {
-	limits, err := budgets("../../policy/static.toml")
+	limits, err := Budgets("../../policy/static.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, b := range limits {
-		if err := b.check(inventory.Stats{Compressed: b.MaxCompressed, Uncompressed: b.MaxUncompressed}); err != nil {
+		if err := b.Check(inventory.Stats{Compressed: b.MaxCompressed, Uncompressed: b.MaxUncompressed}); err != nil {
 			t.Fatal(err)
 		}
 		for _, bad := range []inventory.Stats{
@@ -30,7 +30,7 @@ func TestSizeLimits(t *testing.T) {
 			{Compressed: b.BaselineCompressed, Uncompressed: b.MaxUncompressed + 1},
 			{},
 		} {
-			if err := b.check(bad); err == nil {
+			if err := b.Check(bad); err == nil {
 				t.Errorf("accepted size %+v", bad)
 			}
 		}
@@ -44,7 +44,7 @@ func TestSizeLimits(t *testing.T) {
 		if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := budgets(path); err == nil {
+		if _, err := Budgets(path); err == nil {
 			t.Errorf("accepted invalid policy %s", input)
 		}
 	}

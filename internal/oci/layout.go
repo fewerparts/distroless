@@ -16,6 +16,8 @@ import (
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
+const Source = "https://github.com/fewerparts/distroless"
+
 type Layout struct {
 	Index       v1.Index
 	IndexDigest digest.Digest
@@ -126,6 +128,7 @@ func (l *Layout) addExport(raw []byte) error {
 
 func Combine(exports ...[]byte) ([]byte, error) {
 	l := New()
+	l.Index.Annotations = map[string]string{v1.AnnotationSource: Source}
 	for _, raw := range exports {
 		if err := l.addExport(raw); err != nil {
 			return nil, err

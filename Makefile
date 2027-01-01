@@ -5,7 +5,7 @@ OFFLINE ?= false
 BASELINE ?=
 export IMAGE PLATFORM SNAPSHOT OFFLINE BASELINE
 
-.PHONY: help validate lock check-locks fetch tools build inspect scan-tools scan verify compare benchmark test lint check
+.PHONY: help validate lock check-locks fetch tools build inspect scan-tools scan verify compare benchmark test test-release lint check
 
 help:
 	@printf '%s\n' \
@@ -25,6 +25,7 @@ help:
 		'make compare      Test the pinned reference in isolation (online)' \
 		'make benchmark    Measure inventory overhead on the native platform' \
 		'make test         Run Go tests' \
+		'make test-release Test private promotion in memory with a verified dual-platform build' \
 		'make lint         Check formatting, module files, and go vet' \
 		'make check        Run the native CI sequence, including the isolated comparison' \
 		'' \
@@ -61,6 +62,9 @@ benchmark:
 test:
 	go test ./...
 
+test-release:
+	REHEARSAL_FIXTURE="$(CURDIR)/out/$$IMAGE" go test -count=1 -run '^TestPrivateRehearsal$$' ./internal/release
+
 lint:
 	@files="$$(gofmt -l cmd internal tests)" || exit 1; \
 	if [ -n "$$files" ]; then printf 'Run gofmt -w on:\n%s\n' "$$files"; exit 1; fi
@@ -72,4 +76,4 @@ check: validate test lint
 	$(MAKE) build OFFLINE=1
 	$(MAKE) verify OFFLINE=1
 	$(MAKE) benchmark
-	@case "$$OFFLINE" in 0|false|False|FALSE|f|F) $(MAKE) compare ;; *) echo 'Pinned comparison pending (offline)' ;; esac
+	@case "$$OFFLINE" in 0|false|False|FALSE|f|F) $(MAKE) compare $(if $(PLATFORM),,test-release) ;; *) echo 'Pinned comparison pending (offline)' ;; esac

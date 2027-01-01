@@ -69,7 +69,7 @@ func (l *Layout) verifyImage(descriptor v1.Descriptor, want Expected) (Image, er
 	expected := v1.ImageConfig{
 		User: "65532:65532", WorkingDir: "/",
 		Env:    []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
-		Labels: map[string]string{"io.fewerparts.debian.lock.sha256": want.LockSHA256},
+		Labels: map[string]string{"io.fewerparts.debian.lock.sha256": want.LockSHA256, v1.AnnotationSource: Source},
 	}
 	if config.OS != "linux" || config.Architecture != arch || config.Variant != "" ||
 		!reflect.DeepEqual(config.Config, expected) || config.RootFS.Type != "layers" || len(config.RootFS.DiffIDs) != 1 ||
@@ -129,6 +129,9 @@ func (l *Layout) verifyProvenance(d, subject v1.Descriptor) (v1.Manifest, error)
 }
 
 func (l *Layout) Verify(expected []Expected) ([]Image, error) {
+	if l.Index.Annotations[v1.AnnotationSource] != Source {
+		return nil, errors.New("missing or incorrect OCI source")
+	}
 	if len(expected) == 0 || len(l.Index.Manifests) != 2*len(expected) {
 		return nil, fmt.Errorf("expected exactly %d images and their provenance", len(expected))
 	}

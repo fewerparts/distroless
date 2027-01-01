@@ -41,7 +41,7 @@ A failed required check exits nonzero. Start with `out/static/verification.json`
 Each platform entry includes the subject digests, inventory and provenance,
 size budget, changes, status of each check, scanner results and any native
 runtime evidence. `rebuilds` records both clean builds separately. Local
-evidence is unsigned. Signing and promotion belong to the private rehearsal.
+evidence is unsigned. The [private rehearsal](rehearsal.md) signs the tested digests.
 
 | Output relative to `out/static/` | Purpose |
 | --- | --- |
@@ -95,9 +95,10 @@ budget changes alongside the corresponding package and path deltas.
   manifest in the SBOM, and package names, versions, architectures and source
   mappings against the lock. An empty scan or missing package fails even
   with zero findings. The report includes scanner versions, database update
-  times, findings, coverage exclusions and exceptions. No vulnerability
-  exceptions are applied in Phase 4. The release vulnerability policy belongs
-  to Phase 5.
+  times, findings, coverage exclusions and exceptions. The [policy](../policy/vulnerabilities.toml)
+  blocks critical findings and high findings with a fix. Release checks
+  require a database no more than 48 hours old. A scan alone reports
+  findings without granting release approval.
 * The [static Go fixture](../tests/fixture/main.go) runs with the image's
   default user, no capabilities, no new privileges, a read-only root and a
   writable `/tmp` tmpfs. Only the fixture binary is mounted read-only.

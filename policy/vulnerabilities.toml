@@ -1,0 +1,4 @@
+format = 1
+max_database_age_hours = 48
+block = ["CRITICAL", "HIGH_WITH_FIX"]
+exception = []

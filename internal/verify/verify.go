@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/fewerparts/distroless/internal/builder"
 	"github.com/fewerparts/distroless/internal/candidate"
@@ -75,7 +76,7 @@ func Run(ctx context.Context, opts Options, recipe recipe.Recipe, raw []byte, lo
 	for _, platform := range recipe.Platforms {
 		if opts.Platform == "" || opts.Platform == platform {
 			r.Platforms = append(r.Platforms, Platform{Subject: candidate.Platform{Platform: platform}, Checks: map[string]string{
-				"inputs": "pending", "archive": "pending", "inventory": "pending", "size": "pending", "scanner_coverage": "pending", "runtime": "pending", "reproducibility": "pending",
+				"inputs": "pending", "archive": "pending", "inventory": "pending", "size": "pending", "scanner_coverage": "pending", "vulnerabilities": "pending", "runtime": "pending", "reproducibility": "pending",
 			}})
 		}
 	}
@@ -116,7 +117,7 @@ func (r *Report) run(ctx context.Context, opts Options, recipe recipe.Recipe, ra
 		return err
 	}
 	if opts.Command == "verify" {
-		limits, err := budgets(filepath.Join("policy", recipe.Name+".toml"))
+		limits, err := Budgets(filepath.Join("policy", recipe.Name+".toml"))
 		if err != nil {
 			return err
 		}
@@ -128,13 +129,17 @@ func (r *Report) run(ctx context.Context, opts Options, recipe recipe.Recipe, ra
 				return p.check("size", err)
 			}
 			p.Changes = changes(prev, target, c.Images[i].Inventory)
-			if err := p.check("size", p.Budget.check(p.Stats)); err != nil {
+			if err := p.check("size", p.Budget.Check(p.Stats)); err != nil {
 				return err
 			}
 			if opts.Platform != "" && target.Architecture != runtime.GOARCH {
 				return p.check("runtime", fmt.Errorf("native %s required, host is %s", opts.Platform, runtime.GOARCH))
 			}
 		}
+	}
+	policy, err := scan.LoadPolicy("policy/vulnerabilities.toml", time.Now())
+	if err != nil {
+		return err
 	}
 	scanners, err := scan.Open(ctx, opts.Offline, log)
 	if err != nil {
@@ -149,6 +154,12 @@ func (r *Report) run(ctx context.Context, opts Options, recipe recipe.Recipe, ra
 		}
 		if err := p.check("scanner_coverage", err); err != nil {
 			return err
+		}
+		if opts.Command == "verify" {
+			p.Scan.Exceptions, err = policy.Evaluate(recipe.Name, p.Scan, time.Now(), false)
+			if err := p.check("vulnerabilities", err); err != nil {
+				return err
+			}
 		}
 	}
 	if opts.Command == "scan" {

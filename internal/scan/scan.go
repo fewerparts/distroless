@@ -86,7 +86,11 @@ func (s *Tools) Scan(ctx context.Context, layout *oci.Layout, img oci.Image, out
 	if err := candidate.Write(output, arch+".cdx.json", syft); err != nil {
 		return result, err
 	}
-	result = Result{Trivy: trivyVersion, Syft: syftVersion, Database: s.DB, Report: digest.FromBytes(trivy), SBOM: digest.FromBytes(syft),
+	return Parse(img, s.DB, trivy, syft)
+}
+
+func Parse(img oci.Image, db Database, trivy, syft []byte) (Result, error) {
+	result := Result{Trivy: trivyVersion, Syft: syftVersion, Database: db, Report: digest.FromBytes(trivy), SBOM: digest.FromBytes(syft),
 		Findings: []Finding{}, Exclusions: []string{}, Exceptions: []string{}}
 	if err := result.readTrivy(img, trivy); err != nil {
 		return result, err
