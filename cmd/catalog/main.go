@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -43,7 +42,7 @@ func output(key, value string) error {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: catalog <inputs|sources|refresh|verify|plan|propose|notify|health>")
+		return errors.New("usage: catalog <inputs|sources|refresh|verify|plan|propose|health>")
 	}
 	switch args[0] {
 	case "verify":
@@ -105,17 +104,17 @@ func run(ctx context.Context, args []string) error {
 		if operation != "weekly" && operation != "publish" && operation != "urgent" {
 			return errors.New("unexpected update operation")
 		}
-		return maintenance.ProposePR(ctx, review, operation == "urgent", os.Getenv("CREATE_PR") == "true", log)
+		return maintenance.ProposeBranch(ctx, review, operation == "urgent", log)
 	case "plan":
 		options := release.PlanOptions{Operation: operation, Image: os.Getenv("SELECT_IMAGE"), Tag: os.Getenv("SELECT_TAG"), Expected: os.Getenv("SELECT_EXPECTED"), Scheduled: os.Getenv("GITHUB_EVENT_NAME") == "schedule"}
 		tasks, findings, blocked, err := release.Plan(ctx, options, log)
-		if err != nil {
-			return err
-		}
 		if findings != "" {
 			fmt.Fprintln(log, "\n## High and critical findings\n\n"+findings)
 		}
-		if err := output("findings", base64.StdEncoding.EncodeToString([]byte(findings))); err != nil {
+		if err != nil {
+			return err
+		}
+		if err := output("findings", fmt.Sprint(findings != "")); err != nil {
 			return err
 		}
 		if err := output("blocked", fmt.Sprint(blocked)); err != nil {
@@ -126,15 +125,6 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		return output("tasks", string(data))
-	case "notify":
-		if err := release.TrustedCatalog(ctx); err != nil {
-			return err
-		}
-		findings, err := base64.StdEncoding.DecodeString(os.Getenv("FINDINGS"))
-		if err != nil {
-			return err
-		}
-		return maintenance.Notify(ctx, os.Getenv("FAILED") == "true", string(findings), os.Getenv("COMPLETE") == "true")
 	case "health":
 		return maintenance.Health(ctx, os.Getenv("DRILL") == "true")
 	default:

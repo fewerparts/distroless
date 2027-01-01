@@ -64,25 +64,17 @@ func github(ctx context.Context, method, path string, data, reply any) error {
 }
 
 type update struct {
-	api                       call
-	base, branch, title, body string
-	locks                     map[string][]byte
+	api                 call
+	base, branch, title string
+	locks               map[string][]byte
 }
 
-func ProposePR(ctx context.Context, dir string, urgent, create bool, out io.Writer) error {
+func ProposeBranch(ctx context.Context, dir string, urgent bool, out io.Writer) error {
 	u := update{api: github, base: os.Getenv("GITHUB_SHA"), branch: "automation/debian13", title: "Update Debian 13 packages", locks: map[string][]byte{}}
 	if urgent {
 		u.branch += "-security"
 		u.title = "Urgent Debian 13 security update"
 	}
-	body, err := os.ReadFile(filepath.Join(dir, "review.md"))
-	if err != nil {
-		return err
-	}
-	if len(body) > 60000 {
-		return errors.New("update summary exceeds PR limit")
-	}
-	u.body = string(body)
 	changed := false
 	for _, arch := range arches {
 		b, err := os.ReadFile(filepath.Join(dir, arch+".lock.toml"))
@@ -103,13 +95,12 @@ func ProposePR(ctx context.Context, dir string, urgent, create bool, out io.Writ
 	if !changed {
 		return errors.New("empty update")
 	}
-	return u.publish(ctx, create, out)
+	return u.publish(ctx, out)
 }
 
-func (u update) publish(ctx context.Context, create bool, out io.Writer) error {
+func (u update) publish(ctx context.Context, out io.Writer) error {
 	var pulls []struct {
 		Number int
-		User   struct{ Login string }
 		Head   struct{ SHA string }
 	}
 	err := u.api(ctx, "GET", apiRoot+"pulls?state=open&base=main&head=fewerparts:"+u.branch, nil, &pulls)
@@ -119,57 +110,43 @@ func (u update) publish(ctx context.Context, create bool, out io.Writer) error {
 	if len(pulls) > 1 {
 		return errors.New("multiple pull requests for update branch, review manually")
 	}
-	if len(pulls) == 1 && pulls[0].User.Login != bot {
-		fmt.Fprintf(out, "Maintainer review pending at %s/pull/%d. Leaving this PR and branch untouched.\n", link, pulls[0].Number)
-		return nil
+	var pending string
+	if len(pulls) == 1 {
+		pending = pulls[0].Head.SHA
+		if pending == "" {
+			return errors.New("missing PR head")
+		}
 	}
-	head, changed, err := u.branchHead(ctx)
+	head, changed, err := u.branchHead(ctx, pending)
 	if err != nil {
 		return err
-	}
-	if len(pulls) == 1 && head != pulls[0].Head.SHA {
-		return errors.New("PR head changed during update")
 	}
 	if changed {
 		if err := u.commit(ctx, head); err != nil {
 			return err
 		}
-	} else if len(pulls) == 1 {
-		fmt.Fprintf(out, "Update already proposed in %s/pull/%d\n", link, pulls[0].Number)
-		return nil
-	}
-	if !create {
-		fmt.Fprintf(out, "Review the prepared branch and open a PR at %s/compare/main...%s?expand=1\n", link, u.branch)
-		return nil
 	}
 	if len(pulls) == 1 {
-		number := pulls[0].Number
-		if err := u.api(ctx, "PATCH", fmt.Sprintf("%spulls/%d", apiRoot, number), map[string]string{"body": u.body}, nil); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Updated %s/pull/%d\n", link, number)
-		return nil
+		fmt.Fprintf(out, "Review the grouped update in %s/pull/%d\n", link, pulls[0].Number)
+	} else {
+		fmt.Fprintf(out, "Review the prepared branch and open a PR at %s/compare/main...%s?expand=1\n", link, u.branch)
 	}
-	var opened struct {
-		HTML string `json:"html_url"`
-	}
-	if err := u.api(ctx, "POST", apiRoot+"pulls", map[string]string{"title": u.title, "head": u.branch, "base": "main", "body": u.body}, &opened); err != nil {
-		return fmt.Errorf("open PR manually at %s/compare/main...%s?expand=1: %w", link, u.branch, err)
-	}
-	fmt.Fprintln(out, "Opened", opened.HTML)
 	return nil
 }
 
-func (u update) branchHead(ctx context.Context) (string, bool, error) {
+func (u update) branchHead(ctx context.Context, pending string) (string, bool, error) {
 	var ref struct{ Object struct{ SHA string } }
 	err := u.api(ctx, "GET", apiRoot+"git/ref/heads/"+u.branch, nil, &ref)
-	if errors.Is(err, notFound) {
+	if errors.Is(err, notFound) && pending == "" {
 		return u.base, true, u.api(ctx, "POST", apiRoot+"git/refs", map[string]string{"ref": "refs/heads/" + u.branch, "sha": u.base}, nil)
 	}
 	if err != nil {
 		return "", false, err
 	}
 	head := ref.Object.SHA
+	if head == "" || pending != "" && pending != head {
+		return "", false, errors.New("unexpected PR or branch head during update")
+	}
 	if head == u.base {
 		return head, true, nil
 	}

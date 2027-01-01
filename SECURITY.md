@@ -7,13 +7,11 @@ Review the date before extending it. See [Debian's own support timeline](https:/
 
 ## Reporting
 
-Please keep sensitive details, proof of concept code and credentials out of
-public issues, pull requests and Actions logs. If you need a private channel,
-[request contact from a maintainer](https://github.com/fewerparts/distroless/issues/new?title=Private%20security%20contact%20requested)
-with no vulnerability details. Wait for a private channel before sending
-technical information.
+[Report a vulnerability privately](https://github.com/fewerparts/distroless/security/advisories/new)
+using GitHub's security advisory form. Keep sensitive details and proof of
+concept code out of public issues, pull requests and Actions logs.
 
-In private, include the image, index or manifest digest, architecture, affected
+Include the image, index or manifest digest, architecture, affected
 path or package version, observed impact and minimal reproduction. Include
 the source commit and verification output if relevant. Redact secrets.
 For a vulnerability in a Debian component, also use the

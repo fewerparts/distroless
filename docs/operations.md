@@ -67,7 +67,8 @@ for a manual refresh. Use `make sources` for source availability checks.
 The weekly job pushes the pair of locks in one commit to `automation/debian13`.
 Open the comparison link in its summary to start a PR. The organization
 currently restricts Actions PR creation. The urgent branch is
-`automation/debian13-security`. The workflow preserves maintainer-owned PRs,
+`automation/debian13-security`. Additional package changes update the same
+branch while the PR is open. The workflow preserves the PR title and body,
 rejects unexpected branch edits and never force-pushes, approves or merges.
 After a merge, delete the resolved update branch or let it fast-forward if
 it is an ancestor of `main`. Resolve a diverged branch manually.
@@ -143,8 +144,9 @@ of images or registry writes. It looks for a successful scheduled run or
 full manual `publish all` in the previous 24 hours. A failed, cancelled,
 partial or check-only run cannot substitute for a full run.
 
-Watch the Actions results and enable workflow failure notifications. The
-plan summary is the weekly security queue. The health workflow fails on a
+Watch Actions and enable workflow failure notifications. The plan summary
+is the weekly security queue. Alerts stay in Actions. These workflows do
+not open public issues. The health workflow fails on a
 miss and emits a GitHub annotation. To test detection, run it with `drill=true`.
 To recover, re-enable the schedule if disabled, run `publish all` from current
 `main`, then dispatch health with `drill=false`. Inspect Actions directly if

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       drill:
-        description: Simulate a missed run without opening an issue
+        description: Simulate a missed run and emit a warning
         type: boolean
         required: true
         default: true
@@ -34,6 +34,5 @@ jobs:
       - name: Detect a missed weekly run
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          ISSUE_ALERTS: 'false'
           DRILL: ${{ inputs.drill || false }}
         run: '"$RUNNER_TEMP/catalog" health'

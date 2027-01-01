@@ -45,19 +45,3 @@ func TestMissedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-func TestDeduplicateIssues(t *testing.T) {
-	for _, tc := range []struct{ name, reply, body, method, path string }{
-		{"create", "[]", "new", "POST", "issues"},
-		{"update", `[{"number":15,"user":{"login":"github-actions[bot]"},"body":"<!-- fewerparts/security -->\nold"}]`, "new", "PATCH", "issues/15"},
-		{"close", `[{"number":15,"user":{"login":"github-actions[bot]"},"body":"<!-- fewerparts/security -->\nold"}]`, "", "PATCH", "issues/15"},
-		{"do not edit another issue", `[{"number":15,"user":{"login":"maintainer"},"body":"<!-- fewerparts/security -->\nold"}]`, "new", "POST", "issues"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			api := mockAPI(t, exchange{"GET", "issues?", tc.reply}, exchange{tc.method, tc.path, ""})
-			if err := issue(t.Context(), api, "security", "test", tc.body); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-}

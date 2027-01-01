@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
-	"strings"
 	"time"
 )
 
@@ -40,62 +38,6 @@ func missed(runs []run, now time.Time) error {
 	return nil
 }
 
-func issue(ctx context.Context, api call, topic, title, body string) error {
-	marker := "<!-- fewerparts/" + topic + " -->"
-	var issues []struct {
-		Number int
-		Body   string
-		User   struct{ Login string }
-	}
-	if err := api(ctx, "GET", apiRoot+"issues?state=open&per_page=100&creator="+url.QueryEscape(bot), nil, &issues); err != nil {
-		return err
-	}
-	number := 0
-	for _, i := range issues {
-		if i.User.Login == bot && strings.HasPrefix(i.Body, marker+"\n") {
-			number = i.Number
-			break
-		}
-	}
-	if body == "" {
-		if number == 0 {
-			return nil
-		}
-		return api(ctx, "PATCH", fmt.Sprintf("%sissues/%d", apiRoot, number), map[string]string{"state": "closed"}, nil)
-	}
-	text := marker + "\n" + body + "\n\n[Workflow run](" + link + "/actions/runs/" + os.Getenv("GITHUB_RUN_ID") + ")"
-	if len(text) > 63000 {
-		return errors.New("alert exceeds GitHub issue length, inspect the job summary")
-	}
-	if number > 0 {
-		return api(ctx, "PATCH", fmt.Sprintf("%sissues/%d", apiRoot, number), map[string]string{"body": text}, nil)
-	}
-	return api(ctx, "POST", apiRoot+"issues", map[string]string{"title": title, "body": text}, nil)
-}
-
-func Notify(ctx context.Context, failed bool, findings string, complete bool) error {
-	failure := ""
-	if failed {
-		failure = "An update, build, scan or promotion failed. Check the run and verify the rolling digest before retrying."
-		fmt.Println("::error title=Weekly catalog needs attention::" + failure)
-	}
-	if findings != "" {
-		fmt.Println("::warning title=Debian 13 security findings::Inspect the grouped high and critical findings in the plan summary.")
-	}
-	if os.Getenv("ISSUE_ALERTS") != "true" {
-		return nil
-	}
-	var err error
-	if failed || complete {
-		err = issue(ctx, github, "failure", "Weekly catalog needs attention", failure)
-	}
-	if complete {
-		findings = strings.ReplaceAll(findings, "@", "＠")
-		err = errors.Join(err, issue(ctx, github, "security", "Debian 13 security findings", findings))
-	}
-	return err
-}
-
 func Health(ctx context.Context, drill bool) error {
 	if os.Getenv("GITHUB_WORKFLOW_REF") != repo+"/.github/workflows/weekly-health.yml@refs/heads/main" ||
 		os.Getenv("GITHUB_REPOSITORY") != repo || os.Getenv("GITHUB_REF") != "refs/heads/main" || os.Getenv("GITHUB_TOKEN") == "" {
@@ -119,13 +61,8 @@ func Health(ctx context.Context, drill bool) error {
 		return err
 	}
 	problem := missed(result.Runs, time.Now())
-	body := ""
 	if problem != nil {
-		body = problem.Error() + ". Inspect the schedule and run **Weekly catalog** manually with **publish** and **all** to recover."
-		fmt.Println("::error title=Weekly catalog did not complete::" + body)
+		fmt.Println("::error title=Weekly catalog did not complete::" + problem.Error() + ". Inspect the schedule and run Weekly catalog manually with publish and all to recover.")
 	}
-	if os.Getenv("ISSUE_ALERTS") != "true" {
-		return problem
-	}
-	return errors.Join(problem, issue(ctx, github, "missed", "Weekly catalog did not complete", body))
+	return problem
 }

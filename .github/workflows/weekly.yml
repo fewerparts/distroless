@@ -96,7 +96,6 @@ jobs:
         if: steps.update.outputs.changed == 'true' && env.OPERATION != 'check'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CREATE_PR: 'false'
         run: '"$RUNNER_TEMP/catalog" propose'
 
   verify:
@@ -136,20 +135,13 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
-      contents: read
     steps:
-      - *checkout
-      - *setup
-      - *build
-      - name: Report failures and consolidate findings across supported releases
-        if: env.OPERATION != 'check'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          ISSUE_ALERTS: 'false'
-          COMPLETE: ${{ needs.plan.result == 'success' && env.SELECT_IMAGE == 'all' && env.OPERATION != 'rollback' }}
-          FAILED: ${{ contains(needs.*.result, 'failure') }}
-          FINDINGS: ${{ needs.plan.outputs.findings }}
-        run: '"$RUNNER_TEMP/catalog" notify'
+      - name: Alert on a failed update, build, scan or promotion
+        if: contains(needs.*.result, 'failure')
+        run: echo "::error title=Weekly catalog needs attention::Inspect the failed job and confirm the rolling digest before retrying."
+      - name: Flag high and critical findings
+        if: needs.plan.outputs.findings == 'true'
+        run: echo "::warning title=Debian security findings::Review the consolidated findings in the plan summary."
       - name: Record runner usage
         env:
           GH_TOKEN: ${{ github.token }}

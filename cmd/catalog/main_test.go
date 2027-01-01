@@ -11,7 +11,7 @@ func TestCommandBoundary(t *testing.T) {
 	t.Setenv("GITHUB_WORKFLOW_REF", "")
 	t.Setenv("GITHUB_STEP_SUMMARY", "")
 	t.Setenv("GITHUB_TOKEN", "")
-	for _, args := range [][]string{nil, {"unknown"}, {"inputs", "extra"}, {"verify", "-ref", "latest"}, {"verify", "-ref", "sha256:bad"}, {"verify", "-image", "../base"}, {"notify"}, {"plan"}, {"propose"}, {"health"}} {
+	for _, args := range [][]string{nil, {"unknown"}, {"inputs", "extra"}, {"verify", "-ref", "latest"}, {"verify", "-ref", "sha256:bad"}, {"verify", "-image", "../base"}, {"plan"}, {"propose"}, {"health"}} {
 		if err := run(t.Context(), args); err == nil {
 			t.Errorf("accepted %v", args)
 		}
