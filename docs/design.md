@@ -3,9 +3,8 @@
 Research date: 2026-11-06. This document separates observations from the upstream
 repository from recommendations for this project. Links to `main` are mutable;
 this is a design review of public source, not a security audit or verification of
-published image bytes. The first three phases provide recipe validation,
-authenticated Debian package locks, native CI checks, offline assembly,
-and a local OCI index. Scheduled updates and publication are still planned.
+published image bytes. See the [operating guide](operations.md) for the
+weekly schedule, private catalog and remaining public launch checks.
 
 ## Direction
 
@@ -392,7 +391,7 @@ measure, not a guaranteed security or performance improvement.
 Recommended flow:
 
 ```text
-Daily updater: authenticated Debian metadata -> reviewed lock change
+Weekly updater: authenticated Debian metadata -> reviewed lock change
                                            |
                       fetch locked archives and verify SHA-256
                                            |
@@ -482,7 +481,7 @@ ghcr.io/fewerparts/cc:debian13
 | Example suffix | Consumer behavior |
 | --- | --- |
 | `:debian13` | Follow the current approved Debian 13 release |
-| `:debian13-YYYYMMDD.N` | Select a dated release with a daily sequence number starting at 1 |
+| `:debian13-YYYYMMDD.N` | Select a dated release with a sequence starting at 1 for each UTC date |
 | `@sha256:<digest>` | Pin exact content using the digest published in GitHub Releases |
 
 Never reassign a dated tag to different content. Reject conflicting tags on
@@ -573,13 +572,14 @@ start downstream workflows. See [workflow triggering](https://docs.github.com/en
 
 ### Release schedule
 
-Check Debian and rescan supported digests daily. Start with manual approval
-for merges and publishing. Once the private rehearsal and reviewed public
-releases demonstrate reliable verification and recovery, automate routine
-publishing from approved changes on `main`. This can run while maintainers
-still review every update PR.
+The [weekly workflow](../.github/workflows/weekly.yml) checks Debian, verifies
+sources, rescans supported digests and publishes eligible reviewed changes
+from `main` on Mondays at 09:17 UTC. Keep dependency merges manual.
+Updates proposed this week become eligible after merge. Private promotion
+is enabled in the [catalog policy](../policy/catalog.toml). Public launch
+and automatic public promotion require separate maintainer decisions.
 
-Use a daily release window by default. Compare each image's effective inputs
+Compare each image's effective inputs
 against its last successful release, including locked packages, inherited
 layers, recipes, generators, and pinned build tools. A change to `static`
 affects the whole family. A change confined to `cc` affects only `cc`.
@@ -590,9 +590,8 @@ deciding what to publish.
 Even when only one platform's inputs change, run the [release checks](#release-and-rollback)
 on both before promoting the index. A failed check leaves the previous release
 in place and alerts the maintainer. Retry pending changes on the next run.
-Allow an immediate run for urgent fixes through the same checks. If routine
-releases become too frequent, batch them every two weeks while keeping daily
-checks and the urgent path.
+Allow a manual run for urgent fixes through the same checks. A newer dated
+tag left by rollback or interruption holds promotion until manual recovery.
 
 ### When checks run
 
@@ -600,13 +599,13 @@ checks and the urgent path.
 | --- | --- |
 | Pull request | Validate recipes and locks, show dependency changes, and build affected images on both platforms. Verify scratch origin, layer contents, nonroot behavior, size limits, scanner coverage, vulnerability policy, and runtime tests. |
 | Release | Repeat PR checks in a trusted build. Compare isolated offline rebuilds, sign and verify evidence, and check destination pulls and digests. |
-| Daily | Check packages and advisories, deduplicate PRs, rescan supported digests, verify signatures and evidence availability, and check for eligible releases. |
-| Weekly | Repeat offline builds and verification across the full matrix. Compare compatibility, inventory, and size trends. |
-| Monthly | Rehearse recovery and rollback, review retention, and audit expiring exceptions and support dates. |
+| Weekly | Check packages and advisories, group updates, rescan supported releases, verify evidence, repeat the full native matrix and promote changed images from reviewed inputs. |
+| Weekly health | Later on Monday confirm the catalog run succeeded. This job checks run status only. |
+| Manual | Handle urgent fixes, rehearse recovery and rollback, review retention, and audit expiring exceptions and support dates. |
 
 Require affected PR checks before merging. Run compatibility comparisons in
 isolation. Report upstream differences separately from contract failures.
-Daily rescans produce dated findings without overwriting the signed report
+Weekly rescans produce dated findings without overwriting the signed report
 from the original build.
 
 Monitor the last successful update check, rescan, and release run, including
@@ -827,7 +826,7 @@ Confirm that users can retrieve and verify each signed report and inventory.
 Document how to trace a packaged file and a generated file to their inputs
 using the published inventory alone.
 
-**Done when** the [daily release workflow](#release-schedule) publishes an
+**Done when** the [weekly release workflow](#release-schedule) publishes an
 approved update only to affected images, creates no release on an unchanged
 run, and preserves the previous release on a failed check. Demonstrate all
 three cases privately before enabling automatic public promotion.

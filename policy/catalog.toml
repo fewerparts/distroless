@@ -1,0 +1,5 @@
+format = 1
+channel = "private"
+automatic = true
+support_until = "2027-12-31"
+retention_days = 90

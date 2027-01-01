@@ -12,7 +12,7 @@ import (
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: rehearse <stage|fetch|report|sign|publish|dated|move|rolling|restore|restored>")
+		fmt.Fprintln(os.Stderr, "usage: rehearse <stage|fetch|report|sign|publish|dated|move|rolling|restore|restored|notes>")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

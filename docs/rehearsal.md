@@ -1,5 +1,9 @@
 # Private release and recovery
 
+These instructions cover the standalone rehearsal. For routine private
+releases use the [weekly catalog](operations.md), which calls the same
+native gates with separate packages and a version 2 signed release record.
+
 The [manual workflow](../.github/workflows/rehearse.yml) runs on the reviewed
 `main` commit in `fewerparts/distroless`. Select **Actions → Private release
 rehearsal → Run workflow**. Only use the dedicated private packages.
@@ -20,7 +24,7 @@ records are public. Only use inputs suitable for public disclosure.
 
 ## Exercise the release path
 
-Use a UTC date and a daily sequence starting at 1. Record the index and
+Use a UTC date and a sequence starting at 1 for each date. Record the index and
 both platform digests from each publish job. Wait for a run to finish before
 dispatching another for the same image. These examples use the tags from
 the 2027-01-01 rehearsal. Choose fresh tags for new releases.

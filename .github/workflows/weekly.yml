@@ -1,0 +1,158 @@
+name: Weekly catalog
+run-name: Catalog ${{ inputs.operation || 'weekly' }} ${{ inputs.image || 'all' }}
+
+on:
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Check only, publish reviewed changes, or run a manual recovery or launch step
+        type: choice
+        options: [check, publish, urgent, rollback, recover, stage, launch]
+        default: check
+        required: true
+      image:
+        description: Select one image for rollback, recovery or launch
+        type: choice
+        options: [all, static, base-nossl, base, cc]
+        default: all
+        required: true
+      tag:
+        description: Existing dated tag for rollback or launch
+        type: string
+      expected:
+        description: Current rolling index digest for rollback or recovery, or none for first launch
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-catalog
+  cancel-in-progress: false
+
+env:
+  OPERATION: ${{ inputs.operation || 'weekly' }}
+  SELECT_IMAGE: ${{ inputs.image || 'all' }}
+  SELECT_TAG: ${{ inputs.tag }}
+  SELECT_EXPECTED: ${{ inputs.expected }}
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main' &&
+      github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      tasks: ${{ steps.plan.outputs.tasks }}
+      findings: ${{ steps.plan.outputs.findings }}
+      blocked: ${{ steps.plan.outputs.blocked }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &setup
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - &build
+        name: Build catalog tools
+        run: |
+          go mod download
+          go build -o "$RUNNER_TEMP/catalog" ./cmd/catalog
+      - id: plan
+        name: Verify and rescan supported digests, then select changes from main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/catalog" plan'
+
+  refresh:
+    if: >-
+      github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main' &&
+      github.event.repository.visibility == 'public' && inputs.operation != 'rollback'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - *checkout
+      - *setup
+      - *build
+      - name: Authenticate source archives for all reviewed binary packages
+        run: '"$RUNNER_TEMP/catalog" sources'
+      - id: update
+        name: Compare both Debian locks without changing the checkout
+        if: env.OPERATION == 'weekly' || env.OPERATION == 'publish' || env.OPERATION == 'urgent' || env.OPERATION == 'check'
+        run: '"$RUNNER_TEMP/catalog" refresh'
+      - name: Prepare a grouped update for maintainer review
+        if: steps.update.outputs.changed == 'true' && env.OPERATION != 'check'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/catalog" propose'
+
+  verify:
+    if: >-
+      github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main' &&
+      github.event.repository.visibility == 'public' && inputs.operation != 'rollback'
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: [plan, refresh, verify]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.tasks != '[]' &&
+      (inputs.operation == 'rollback' || (needs.refresh.result == 'success' && needs.verify.result == 'success'))
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.tasks) }}
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/rehearse.yml
+    with:
+      catalog: true
+      image: ${{ matrix.image }}
+      mode: ${{ matrix.mode }}
+      tag: ${{ matrix.tag }}
+      expected: ${{ matrix.expected }}
+
+  report:
+    needs: [plan, refresh, verify, release]
+    if: >-
+      !cancelled() && github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main' &&
+      github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Alert on a failed update, build, scan or promotion
+        if: contains(needs.*.result, 'failure')
+        run: echo "::error title=Weekly catalog needs attention::Inspect the failed job and confirm the rolling digest before retrying."
+      - name: Flag high and critical findings
+        if: needs.plan.outputs.findings == 'true'
+        run: echo "::warning title=Debian security findings::Review the consolidated findings in the plan summary."
+      - name: Record runner usage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+          jq -sr '
+            [.[].jobs[] | select(.conclusion != "skipped" and .completed_at != null) |
+              {start:(.started_at|fromdate), end:(.completed_at|fromdate)}] |
+            if length == 0 then error("no completed jobs") else
+              "Elapsed \((map(.end)|max)-(map(.start)|min)) s, runners \(map(.end-.start)|add) s over \(length) completed jobs"
+            end' >> "$GITHUB_STEP_SUMMARY"
+      - name: Flag supported releases with critical or fixable high findings
+        if: needs.plan.outputs.blocked == 'true'
+        run: echo "::warning::Supported digests need security review. Newly built images must independently pass policy."

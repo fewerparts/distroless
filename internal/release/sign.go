@@ -18,6 +18,7 @@ import (
 	"github.com/opencontainers/go-digest"
 
 	"github.com/fewerparts/distroless/internal/candidate"
+	"github.com/fewerparts/distroless/internal/debian"
 	"github.com/fewerparts/distroless/internal/oci"
 	"github.com/fewerparts/distroless/internal/scan"
 	"github.com/fewerparts/distroless/internal/tool"
@@ -87,7 +88,7 @@ func (s cosign) run(ctx context.Context, input, bundle []byte, args ...string) (
 }
 
 func (s cosign) sign(ctx context.Context, input []byte) ([]byte, error) {
-	if os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN") == "" || "https://github.com/"+os.Getenv("GITHUB_WORKFLOW_REF") != identity {
+	if os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN") == "" || trusted() != nil {
 		return nil, errors.New("signing requires the trusted main workflow and GitHub OIDC")
 	}
 	return s.run(ctx, input, nil, "sign-blob", "--yes")
@@ -102,19 +103,22 @@ func (s cosign) verify(ctx context.Context, input, bundle []byte) error {
 }
 
 type statement struct {
-	Format int                      `json:"format"`
-	Image  string                   `json:"image"`
-	Source string                   `json:"source"`
-	Commit string                   `json:"commit"`
-	Tag    string                   `json:"tag"`
-	Index  digest.Digest            `json:"index"`
-	Files  map[string]digest.Digest `json:"files"`
+	Format      int                      `json:"format"`
+	Image       string                   `json:"image"`
+	Source      string                   `json:"source"`
+	Commit      string                   `json:"commit"`
+	Tag         string                   `json:"tag"`
+	Index       digest.Digest            `json:"index"`
+	Files       map[string]digest.Digest `json:"files"`
+	Destination string                   `json:"destination,omitempty"`
+	Inputs      digest.Digest            `json:"inputs,omitempty"`
+	Sources     []debian.Source          `json:"sources,omitempty"`
 }
 
 var commitID = regexp.MustCompile(`^[a-f0-9]{40}([a-f0-9]{24})?$`)
 
 func (s statement) payloads(l *oci.Layout, catalog []byte) (Files, error) {
-	if s.Format != 1 || s.Source != oci.Source || !commitID.MatchString(s.Commit) || s.Index != l.IndexDigest || len(l.Index.Manifests) != 4 {
+	if (s.Format != 1 && s.Format != 2) || s.Source != oci.Source || !commitID.MatchString(s.Commit) || s.Index != l.IndexDigest || len(l.Index.Manifests) != 4 {
 		return nil, errors.New("invalid signed index or source")
 	}
 	raw, err := json.Marshal(l.Index)
@@ -136,10 +140,13 @@ func (s statement) payloads(l *oci.Layout, catalog []byte) (Files, error) {
 }
 
 type checks struct {
-	image   string
-	policy  scan.Policy
-	budgets map[string]verify.Budget
-	signer  signatures
+	image       string
+	policy      scan.Policy
+	budgets     map[string]verify.Budget
+	signer      signatures
+	destination string
+	fingerprint digest.Digest
+	sources     []debian.Source
 }
 
 func (v checks) seal(ctx context.Context, c *candidate.Candidate, files Files, commit, tag string) (Files, error) {
@@ -149,7 +156,14 @@ func (v checks) seal(ctx context.Context, c *candidate.Candidate, files Files, c
 	if err := gate(c, files, v.policy, v.budgets, time.Now(), true); err != nil {
 		return nil, err
 	}
-	s := statement{1, v.image, oci.Source, commit, tag, c.Layout.IndexDigest, map[string]digest.Digest{}}
+	s := statement{Format: 1, Image: v.image, Source: oci.Source, Commit: commit, Tag: tag, Index: c.Layout.IndexDigest, Files: map[string]digest.Digest{}}
+	if v.destination != "" {
+		s.Format = 2
+		s.Destination, s.Inputs, s.Sources = v.destination, v.fingerprint, v.sources
+		if err := v.checkCatalog(s, c, files, true); err != nil {
+			return nil, err
+		}
+	}
 	signed := maps.Clone(files)
 	for name, data := range files {
 		s.Files[name] = digest.FromBytes(data)
@@ -211,6 +225,9 @@ func (v checks) validate(ctx context.Context, l *oci.Layout, signed Files, tag, 
 		return nil, errors.New("wrong image in signed evidence")
 	}
 	if err := gate(c, files, v.policy, v.budgets, time.Now(), fresh); err != nil {
+		return nil, err
+	}
+	if err := v.checkCatalog(s, c, files, fresh); err != nil {
 		return nil, err
 	}
 	return c, nil

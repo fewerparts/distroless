@@ -206,7 +206,7 @@ func TestPrivateRehearsal(t *testing.T) {
 	check(t, err)
 	limits, err := verify.Budgets("../../policy/" + c.Summary.Image + ".toml")
 	check(t, err)
-	v := checks{c.Summary.Image, policy, limits, localKey(key)}
+	v := checks{image: c.Summary.Image, policy: policy, budgets: limits, signer: localKey(key)}
 	if path := os.Getenv("REHEARSAL_COSIGN_TEST"); path != "" {
 		v.signer = offlineCosign{cosign{filepath.Join(path, "cosign")}, filepath.Join(path, "local-sign")}
 	}
