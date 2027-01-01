@@ -54,7 +54,12 @@ and BuildKit provenance are unsigned. Signing belongs to the release rehearsal.
 3. A new BuildKit daemon uses the native snapshotter and its bundled Dockerfile
    frontend. Its disposable container has no network, host mounts, host Docker
    socket, credentials, or existing layer cache. It needs the Linux
-   `SYS_ADMIN` capability for temporary filesystem mounts. Buildx connects
+   `SYS_ADMIN` capability for temporary filesystem mounts. Docker's default
+   AppArmor profile blocks those mounts, so the CLI uses
+   [the BuildKit AppArmor exception](https://github.com/moby/buildkit/blob/master/docs/rootless.md#docker)
+   only for this disposable daemon. It drops the default capabilities and
+   adds back `SYS_ADMIN`, `SYS_CHROOT`, `CHOWN`, `DAC_OVERRIDE`, and `FOWNER`.
+   The assembler and runtime receive none of those permissions. Buildx connects
    over a private socket inside that container. The CLI requires the exact
    [scratch Dockerfile](static.Dockerfile) and checks the complete resolved
    Bake plan before building. Each target's context has just its Dockerfile

@@ -81,8 +81,9 @@ func Build(ctx context.Context, recipe []byte, targets []debian.Target, offline 
 	if err != nil {
 		return nil, err
 	}
-	// The native snapshotter needs mount permission. The daemon has no host mounts, socket or network.
-	id, err := docker.Text(ctx, nil, "create", "--network=none", "--pull=never", "--cap-add=SYS_ADMIN", "--security-opt=no-new-privileges",
+	// Docker's default AppArmor profile denies snapshot mounts even with SYS_ADMIN.
+	id, err := docker.Text(ctx, nil, "create", "--network=none", "--pull=never", "--security-opt=no-new-privileges",
+		"--cap-drop=ALL", "--cap-add=SYS_ADMIN", "--cap-add=SYS_CHROOT", "--cap-add=CHOWN", "--cap-add=DAC_OVERRIDE", "--cap-add=FOWNER", "--security-opt=apparmor=unconfined",
 		"-w", "/work", "-e", "PATH=/bin", "-e", "HOME=/tmp/home", name, "/bin/buildkitd", "--oci-worker-snapshotter=native", "--oci-worker-net=host", "--containerd-worker=false", "--addr", "unix:///tmp/bk.sock")
 	if err != nil {
 		return nil, err
