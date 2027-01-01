@@ -1,6 +1,8 @@
 package verify
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"io"
@@ -151,5 +153,59 @@ func TestInventoryFailureIsScopedToSubject(t *testing.T) {
 	err := r.checkInventories(c, dir)
 	if err == nil || !strings.Contains(err.Error(), "linux/arm64 subject-arm64") || r.Platforms[0].Checks["inventory"] != "pass" || r.Platforms[1].Checks["inventory"] != "fail" {
 		t.Fatalf("expected only arm64 to fail, got %v and %+v", err, r)
+	}
+}
+
+func TestChangesCountFinalDirectoryOnce(t *testing.T) {
+	dir := inventory.Entry{Path: "/usr", Type: "directory", Mode: 0o755}
+	current := inventory.Result{Records: []inventory.Record{{Layer: 0, Entry: dir}, {Layer: 1, Entry: dir}, {Layer: 2, Entry: dir}}}
+	before := previous{files: map[string]inventory.Entry{dir.Path: dir}}
+	if got := changes(before, debian.Target{}, current); got.Added != 0 || got.Modified != 0 || got.Removed != 0 {
+		t.Errorf("unchanged image: %+v", got)
+	}
+	if got := changes(previous{}, debian.Target{}, current); got.Added != 1 || got.Modified != 0 || got.Removed != 0 {
+		t.Errorf("new image: %+v", got)
+	}
+	dir.Mode = 0o700
+	before.files[dir.Path] = dir
+	if got := changes(before, debian.Target{}, current); got.Added != 0 || got.Modified != 1 || got.Removed != 0 {
+		t.Errorf("changed permissions: %+v", got)
+	}
+}
+
+func TestPreviousInventoryLayerBoundaries(t *testing.T) {
+	p := Platform{Subject: candidate.Platform{Platform: "linux/arm64", Manifest: "manifest", Config: "config", LockSHA256: "lock", Layers: []candidate.Layer{{Digest: "first"}, {Digest: "second"}}, Stats: inventory.Stats{Paths: 1}}}
+	dir := inventory.Entry{Path: "/usr", Type: "directory", Mode: 0o755}
+	first := inventory.Record{Entry: dir, Platform: p.Platform, Layer: 0, Digest: "first"}
+	second := inventory.Record{Entry: dir, Platform: p.Platform, Layer: 1, Digest: "second"}
+	load := func(entries ...inventory.Record) error {
+		t.Helper()
+		var data bytes.Buffer
+		w := gzip.NewWriter(&data)
+		enc := json.NewEncoder(w)
+		if err := enc.Encode(inventory.Header{Format: 1, Platform: p.Platform, Manifest: p.Manifest, Config: p.Config, LockSHA256: p.LockSHA256}); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if err := enc.Encode(entry); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		p.Inventory = "sha256:" + inventory.Hash(data.Bytes())
+		_, err := readPrevious(p, data.Bytes())
+		return err
+	}
+	if err := load(first, second); err != nil {
+		t.Fatal(err)
+	}
+	bad := second
+	bad.Entry.Mode = 0o777
+	for _, records := range [][]inventory.Record{{first}, {first, first, second}, {second, first}, {first, second, first}, {first, bad}} {
+		if err := load(records...); err == nil {
+			t.Error("accepted inconsistent baseline", records)
+		}
 	}
 }
