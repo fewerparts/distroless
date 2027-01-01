@@ -34,10 +34,11 @@ make inspect OFFLINE=1
 
 Find the OCI archive at `out/static/oci.tar`, alongside `build.json` and the
 compressed file inventories. See [local builds](build/README.md) for the
-isolation model and how to inspect a path. Run `make check` to verify one image. Use `make check-family` to
-run the full native CI sequence, including a Trivy database download and
-the separate pinned static reference comparison. Use `make validate test lint` for
-quick checks without Docker. To work on one target, use
+isolation model and how to inspect a path. Run `make check` to verify one
+image. Use `make check-family` to run the full native CI sequence, including
+a Trivy database download and the separate pinned static reference comparison.
+Use `make validate test lint` for quick checks without Docker. To work on
+one target, use
 
 ```sh
 make tools fetch IMAGE=base
@@ -112,16 +113,17 @@ It runs a static Go fixture on the host architecture and dynamic programs where 
 `out/static/verification.json` for results and pending checks on the other
 architecture. Use `make scan` to refresh scanner results independently.
 
-Only `make compare` and the online `make check` that invokes it fetch the
-[pinned reference](internal/comparison/pull.go). The reference never enters
-image assembly. [Private release rehearsals](docs/rehearsal.md) sign the
+`make compare` fetches the [pinned reference](internal/comparison/pull.go)
+in isolation. Online runs of `make check IMAGE=static` and `make check-family`
+include that step. The reference never enters image assembly.
+[Private release rehearsals](docs/rehearsal.md) sign the
 index, both runnable manifests and the evidence from both native runners.
 Local builds stay unsigned. No public images are available yet.
 
 ## Planned distribution
 
-GitHub Actions will build and test images on GitHub-hosted runners. GitHub
-Container Registry (GHCR) will be the only image registry at launch. GitHub
+GitHub Actions builds and tests images on native GitHub-hosted runners.
+GitHub Container Registry (GHCR) will be the only image registry at launch. GitHub
 Releases will list digests, changes, and instructions for verifying each image.
 
 After publication, pull the current Debian 13 static image with this command.
@@ -145,24 +147,24 @@ with `main` as the default branch. The suggested local checkout is
 ```text
 images/                       # TOML image recipes
 packages/                     # Debian origins, archive trust, per-platform TOML locks
-rootfs/                       # Reviewed generated assets and filesystem rules
 build/                        # Scratch-based Dockerfiles and pinned build settings
   *.Dockerfile                # Scratch-only inputs for the generated Bake matrix
 go.mod                        # Go module for project tooling
 cmd/distroless/               # Local Go CLI
 cmd/rehearse/                 # Manual private release workflow
 internal/                     # Package locks, assembly, inventory, checks and unit tests
+  rootfs/                     # Reviewed generators and filesystem rules
 Makefile                      # Local and CI command shortcuts
 tests/                        # Filesystem, runtime and compatibility fixtures
 policy/                       # Trust, content rules, size limits, vulnerability exceptions
-.github/workflows/            # Validate, update, release, rescan, health checks
+.github/workflows/            # Native CI and manual private release rehearsals
 docs/design.md                # Current detailed research and design
 SECURITY.md                   # Future reporting channel and support commitments
 LICENSE                       # Apache-2.0 license for project code
 ```
 
-The CLI, recipe, package locks, offline build, verification, tests and native CI
-are present. Release policy and publication will follow in later phases.
+The [vulnerability policy](policy/vulnerabilities.toml) applies to private
+releases. Public distribution and scheduled updates are planned for Phase 7.
 
 ## Maintenance model
 
@@ -184,14 +186,12 @@ for review rules and failure handling. No schedules are installed yet.
 | 2 | Lock Debian packages and report dependency changes for both architectures |
 | 3 | Build both `static` images offline, record file origins and sizes, and export one OCI index |
 | 4 | Independently verify file inventories and layers, measure overhead, and test runtime behavior and reproducibility |
-| 5 | Rehearse a private multi-architecture release with signed inventories, reports, update, and rollback |
-| 6 | Add `base-nossl`, `base`, and `cc` on both architectures |
+| 5 | [Rehearse a private multi-architecture release](docs/rehearsal.md) with signed inventories, reports, update, and rollback |
+| 6 | Add [`base-nossl`, `base`, and `cc`](docs/family.md) on both architectures |
 | 7 | Publish verified images and reports, then automate daily releases of changed images |
 
-The first milestone is a verified multi-architecture `static` image at the
-end of phase 4.
-The [delivery plan](docs/design.md#delivery-order) separates this milestone
-from private release testing and public distribution.
+The [delivery plan](docs/design.md#delivery-order) lists the acceptance
+checks for each phase, including the checks required before public distribution.
 
 ## License
 

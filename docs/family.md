@@ -75,9 +75,11 @@ full matrix on both native Linux runners.
 
 ## Initial size budgets
 
-Measured bytes for the 2026-12-31 Debian snapshot. Values include only
+Both [native CI jobs](https://github.com/fewerparts/distroless/actions/runs/53098562895)
+verified these sizes for the 2026-12-31 Debian snapshot. Values include only
 runtime layers. The [per-platform limits](../policy/) for the three dynamic
-images allow 5% growth rounded up to a KiB.
+images allow 5% growth rounded up to a KiB. The [private rehearsal](rehearsal.md)
+also measures storage for a signed release including its evidence.
 
 | Image | Platform | Final paths | Compressed bytes | Uncompressed bytes |
 | --- | --- | ---: | ---: | ---: |
