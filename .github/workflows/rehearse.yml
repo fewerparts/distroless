@@ -62,6 +62,8 @@ jobs:
           if [ "$MODE" = seed ]; then
             cp tests/release/previous/*.lock.toml packages/trixie/
           fi
+          go mod download
+          GOPROXY=off go list -deps ./tests/fixture >/dev/null
           go build -o "$RUNNER_TEMP/rehearse" ./cmd/rehearse
       - run: make tools fetch && make build OFFLINE=1
       - id: upload

@@ -45,6 +45,7 @@ fetch:
 	go run ./cmd/distroless fetch -platform="$$PLATFORM" -offline="$$OFFLINE" "images/$$IMAGE.toml"
 
 tools scan-tools:
+	@case "$$OFFLINE" in 0|false|False|FALSE|f|F) go mod download ;; esac
 	go run ./cmd/distroless $@ -offline="$$OFFLINE"
 
 build inspect scan:
