@@ -27,11 +27,14 @@ const project = "fewerparts/distroless"
 const registryPrefix = "ghcr.io/fewerparts/"
 
 func trusted() error {
-	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("GITHUB_EVENT_NAME") != "workflow_dispatch" ||
+	event := os.Getenv("GITHUB_EVENT_NAME")
+	workflow := "https://github.com/" + os.Getenv("GITHUB_WORKFLOW_REF")
+	manual := event == "workflow_dispatch" && workflow == identity
+	catalog := catalogRun() && (event == "workflow_dispatch" || event == "schedule")
+	if os.Getenv("GITHUB_ACTIONS") != "true" || !(manual || catalog) ||
 		os.Getenv("GITHUB_REPOSITORY") != project || os.Getenv("GITHUB_REF") != "refs/heads/main" ||
-		"https://github.com/"+os.Getenv("GITHUB_WORKFLOW_REF") != identity ||
 		!commitID.MatchString(os.Getenv("GITHUB_SHA")) || os.Getenv("GITHUB_TOKEN") == "" || os.Getenv("GITHUB_ACTOR") == "" {
-		return errors.New("requires manual dispatch of the trusted rehearsal workflow on main")
+		return errors.New("requires a trusted release workflow on main")
 	}
 	return nil
 }
@@ -70,6 +73,11 @@ func head(ctx context.Context, commit string) error {
 }
 
 func private(ctx context.Context, name string, create bool) error {
+	_, err := packageExists(ctx, name, false, create)
+	return err
+}
+
+func packageExists(ctx context.Context, name string, public, allowMissing bool) (bool, error) {
 	var pkg struct {
 		Visibility string
 		Name       string
@@ -78,16 +86,20 @@ func private(ctx context.Context, name string, create bool) error {
 		}
 	}
 	err := api(ctx, "orgs/fewerparts/packages/container/"+name, &pkg)
-	if create && errors.Is(err, errdef.ErrNotFound) {
-		return nil
+	if allowMissing && !public && errors.Is(err, errdef.ErrNotFound) {
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("check private package %s: %w", name, err)
+		return false, fmt.Errorf("check package %s: %w", name, err)
 	}
-	if pkg.Visibility != "private" || pkg.Name != name || pkg.Repository.FullName != project {
-		return fmt.Errorf("refusing package %s: expected a private package linked to %s", name, project)
+	want := "private"
+	if public {
+		want = "public"
 	}
-	return nil
+	if pkg.Visibility != want || pkg.Name != name || pkg.Repository.FullName != project {
+		return false, fmt.Errorf("refusing package %s: expected a %s package linked to %s", name, want, project)
+	}
+	return true, nil
 }
 
 func connect(name string, authenticated bool) (*remote.Repository, error) {
@@ -126,13 +138,13 @@ func anonymous(ctx context.Context, name string, refs ...string) error {
 	return nil
 }
 
-func pull(ctx context.Context, name string, r receipt, arch string, checkRolling bool) error {
+func pull(ctx context.Context, name string, r receipt, arch string, checkRolling, public bool) error {
 	d := r.Layout.IndexDigest
 	refs := []string{r.statement.Tag, d.String()}
 	if checkRolling {
 		refs = append(refs, rolling)
 	}
-	repo, err := connect(name, true)
+	repo, err := connect(name, !public)
 	if err != nil {
 		return err
 	}
@@ -141,8 +153,10 @@ func pull(ctx context.Context, name string, r receipt, arch string, checkRolling
 		return err
 	}
 	defer docker.Close()
-	if _, err := docker.Run(ctx, strings.NewReader(os.Getenv("GITHUB_TOKEN")), "login", "ghcr.io", "--username", os.Getenv("GITHUB_ACTOR"), "--password-stdin"); err != nil {
-		return err
+	if !public {
+		if _, err := docker.Run(ctx, strings.NewReader(os.Getenv("GITHUB_TOKEN")), "login", "ghcr.io", "--username", os.Getenv("GITHUB_ACTOR"), "--password-stdin"); err != nil {
+			return err
+		}
 	}
 	img, err := selectImage(r, arch)
 	if err != nil {
@@ -175,8 +189,10 @@ func pull(ctx context.Context, name string, r receipt, arch string, checkRolling
 	if err := requireTag(ctx, repo, img.Descriptor.Digest.String(), img.Descriptor.Digest); err != nil {
 		return err
 	}
-	if err := anonymous(ctx, name, append(refs, proofTag(d), img.Descriptor.Digest.String())...); err != nil {
-		return err
+	if !public {
+		if err := anonymous(ctx, name, append(refs, proofTag(d), img.Descriptor.Digest.String())...); err != nil {
+			return err
+		}
 	}
 	_, err = probe.TestImage(ctx, r.Layout, img, r.statement.Image)
 	return err

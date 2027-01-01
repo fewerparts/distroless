@@ -201,37 +201,45 @@ func (l lock) forImage(r recipe.Recipe) lock {
 	return l
 }
 
-func Update(r recipe.Recipe, snapshot string, out io.Writer) error {
+func resolveUpdate(r recipe.Recipe, snapshot string) ([]lock, []lock, error) {
 	now := time.Now().UTC()
 	if snapshot == "" {
 		snapshot = now.AddDate(0, 0, -1).Format("20060102T000000Z")
 	}
 	stamp, err := parseSnapshot(snapshot)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	r, err = catalog(r)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	previous := make([]lock, len(architectures))
 	for i, arch := range architectures {
 		previous[i], err = readLock(arch)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("%s: %w", lockPath(arch), err)
+			return nil, nil, fmt.Errorf("%s: %w", lockPath(arch), err)
 		}
 	}
 	locks, err := newCache(false).resolve(r, architectures, stamp, now, nil)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	if err := reconcile(locks[0], locks[1]); err != nil {
-		return err
+		return nil, nil, err
 	}
 	for i, l := range locks {
 		if err := checkReleaseDates(previous[i], l); err != nil {
-			return fmt.Errorf("%s: %w", lockPath(l.Architecture), err)
+			return nil, nil, fmt.Errorf("%s: %w", lockPath(l.Architecture), err)
 		}
+	}
+	return previous, locks, nil
+}
+
+func Update(r recipe.Recipe, snapshot string, out io.Writer) error {
+	previous, locks, err := resolveUpdate(r, snapshot)
+	if err != nil {
+		return err
 	}
 	for i, l := range locks {
 		data, err := l.encode()
@@ -241,7 +249,7 @@ func Update(r recipe.Recipe, snapshot string, out io.Writer) error {
 		if err := writeFile(lockPath(l.Architecture), data); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "%s: locked %d packages at %s\n", lockPath(l.Architecture), len(l.Packages), snapshot)
+		fmt.Fprintf(out, "%s: locked %d packages at %s\n", lockPath(l.Architecture), len(l.Packages), l.Snapshot)
 		reportChanges(out, previous[i], l)
 	}
 	return nil

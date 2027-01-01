@@ -24,6 +24,9 @@ Linux or Zig on macOS. See [building locally](build/README.md).
 | `make shared` | Reinspect all four local indexes and check shared layers by platform |
 | `make affected BASE=main` | Print images affected by changes since a Git commit |
 | `make test-release` | Exercise gates locally using verified dual-platform output |
+| `make weekly-check` | Preview package changes, file counts and size changes without editing either lock |
+| `make sources` | Authenticate Debian source descriptors and archives for both architectures |
+| `make verify-release IMAGE=static REF=debian13` | After public launch, verify the published index and save evidence locally |
 | `make tools` | Stage pinned BuildKit and Buildx binaries |
 | `make build` | Export a local scratch OCI archive and file inventories |
 | `make inspect` | Reconstruct expectations and check the archive against the inventories |
@@ -35,6 +38,11 @@ Linux or Zig on macOS. See [building locally](build/README.md).
 | `make check-locks` | Reproduce the selected locks from authenticated metadata without fetching archives |
 | `make fetch` | Check locks, then verify and cache the exact archives and inspect their payloads |
 | `make lock` | Refresh both locks together and show changes for review |
+
+Keep the two locks in a single pull request. Approve the workflow run when
+GitHub requests it, inspect the package, source and file deltas, then wait
+for both native checks. A merge becomes eligible for the next weekly run.
+See the [operating guide](docs/operations.md) for urgent fixes and recovery.
 
 `make check` needs access to Debian Snapshot, GitHub, the Trivy database and
 the pinned reference registry on the first run. After staging the inputs,

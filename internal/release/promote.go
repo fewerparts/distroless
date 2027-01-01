@@ -196,7 +196,7 @@ func requireTag(ctx context.Context, store oras.ReadOnlyTarget, tag string, want
 }
 
 func (p promotion) publish(ctx context.Context, src oras.ReadOnlyTarget, index digest.Digest) (receipt, error) {
-	if p.mode == "rollback" {
+	if p.mode == "rollback" || p.mode == "launch" {
 		return p.target(ctx, index)
 	}
 	r, err := p.read(ctx, src, index.String(), p.tag, p.commit, true)
@@ -207,7 +207,7 @@ func (p promotion) publish(ctx context.Context, src oras.ReadOnlyTarget, index d
 	if err != nil {
 		return receipt{}, err
 	}
-	if p.image == "static" && p.previous != "" {
+	if p.destination == "" && p.image == "static" && p.previous != "" {
 		if err := upgrade(prev, r); err != nil {
 			return receipt{}, err
 		}
@@ -240,7 +240,7 @@ func (p promotion) publish(ctx context.Context, src oras.ReadOnlyTarget, index d
 
 func (p promotion) target(ctx context.Context, index digest.Digest) (receipt, error) {
 	commit := p.commit
-	if p.mode == "rollback" {
+	if p.mode == "rollback" || p.mode == "launch" {
 		commit = ""
 	}
 	r, err := p.read(ctx, p.dst, p.tag, p.tag, commit, p.mode != "rollback")
@@ -254,6 +254,9 @@ func (p promotion) target(ctx context.Context, index digest.Digest) (receipt, er
 }
 
 func (p promotion) move(ctx context.Context, index digest.Digest) error {
+	if p.mode == "stage" {
+		return errors.New("staging cannot move the rolling tag")
+	}
 	r, err := p.target(ctx, index)
 	if err != nil {
 		return err
@@ -275,7 +278,7 @@ func (p promotion) move(ctx context.Context, index digest.Digest) error {
 		if err := checkOrder(ctx, p.dst, p.tag, true); err != nil {
 			return err
 		}
-		if p.image == "static" && p.previous != "" {
+		if p.destination == "" && p.image == "static" && p.previous != "" {
 			if err := upgrade(prev, r); err != nil {
 				return err
 			}
@@ -284,12 +287,18 @@ func (p promotion) move(ctx context.Context, index digest.Digest) error {
 	if err := setTag(ctx, p.dst, rolling, descriptor(r.Layout), p.previous); err != nil {
 		return err
 	}
-	return requireTag(ctx, p.dst, p.tag, index)
+	if err := requireTag(ctx, p.dst, p.tag, index); err != nil {
+		return err
+	}
+	if p.previous != "" {
+		return requireTag(ctx, p.dst, prev.statement.Tag, p.previous)
+	}
+	return nil
 }
 
 func (p promotion) restore(ctx context.Context, failed digest.Digest) (receipt, error) {
 	if p.previous == "" {
-		return receipt{}, errors.New("no previous verified index: isolate the private package and withdraw the failed rolling tag manually")
+		return receipt{}, errors.New("no previous verified index: isolate the package and withdraw the failed rolling tag manually")
 	}
 	prev, err := p.read(ctx, p.dst, p.previous.String(), "", "", false)
 	if err != nil {

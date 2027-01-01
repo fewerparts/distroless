@@ -2,6 +2,23 @@ name: Private release rehearsal
 run-name: ${{ inputs.mode }} ${{ inputs.image }} ${{ inputs.tag }}
 
 on:
+  workflow_call:
+    inputs:
+      image:
+        type: string
+        required: true
+      mode:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+      expected:
+        type: string
+        required: true
+      catalog:
+        type: boolean
+        required: true
   workflow_dispatch:
     inputs:
       mode:
@@ -27,10 +44,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: private-release-${{ inputs.image }}
+  group: release-${{ inputs.image }}
   cancel-in-progress: false
 
 env:
+  CATALOG_CALL: ${{ inputs.catalog || false }}
   IMAGE: ${{ inputs.image }}
   MODE: ${{ inputs.mode }}
   TAG: ${{ inputs.tag }}
@@ -38,7 +56,9 @@ env:
 
 jobs:
   stage:
-    if: github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main' && inputs.mode != 'rollback'
+    if: >-
+      github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main' &&
+      github.event.repository.visibility == 'public' && inputs.mode != 'rollback' && inputs.mode != 'launch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: &writer
@@ -120,12 +140,14 @@ jobs:
     needs: [stage, sign]
     if: >-
       !cancelled() && github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main' &&
-      (inputs.mode == 'rollback' || needs.sign.result == 'success')
+      github.event.repository.visibility == 'public' &&
+      (inputs.mode == 'rollback' || inputs.mode == 'launch' || needs.sign.result == 'success')
     permissions: *writer
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       index: ${{ steps.publish.outputs.index }}
+      public: ${{ steps.publish.outputs.public }}
     steps:
       - *checkout
       - *setup
@@ -157,7 +179,7 @@ jobs:
 
   move:
     needs: [publish, dated]
-    if: "!cancelled() && needs.dated.result == 'success'"
+    if: "!cancelled() && needs.dated.result == 'success' && inputs.mode != 'stage'"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: *writer
@@ -187,7 +209,7 @@ jobs:
   restore:
     needs: [publish, move, rolling]
     if: >-
-      !cancelled() && needs.publish.result == 'success' &&
+      !cancelled() && needs.publish.result == 'success' && inputs.expected != 'none' &&
       (needs.move.result == 'failure' || needs.rolling.result == 'failure')
     permissions: *writer
     runs-on: ubuntu-24.04
@@ -213,9 +235,36 @@ jobs:
       - run: '"$RUNNER_TEMP/rehearse" restored'
         env: *pull
 
+  notes:
+    needs: [publish, rolling]
+    if: "!cancelled() && needs.rolling.result == 'success' && needs.publish.outputs.public == 'true'"
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *setup
+      - *prepare
+      - id: notes
+        run: '"$RUNNER_TEMP/rehearse" notes'
+        env: *move
+      - name: Publish verified release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.notes.outputs.commit }}
+        run: |
+          name="$IMAGE-$TAG"
+          if [ "$MODE" = rollback ]; then
+            name="$name-rollback-$GITHUB_RUN_ID"
+          fi
+          gh release create "$name" --target "$COMMIT" --title "$name" --latest=false --notes-file release-notes.md
+
   usage:
     needs: [rolling, restored]
-    if: "!cancelled() && github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main'"
+    if: >-
+      !cancelled() && !inputs.catalog && github.repository == 'fewerparts/distroless' &&
+      github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public'
     permissions:
       actions: read
     runs-on: ubuntu-24.04

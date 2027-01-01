@@ -4,8 +4,8 @@ Opinionated distroless container images. Simple to use, understand, and rebuild.
 
 Build four Debian 13 images for Linux amd64 and arm64. Each starts from
 scratch and runs as nonroot. We publish the recipes, package locks and
-[verification steps](docs/verification.md) here. Images are in private
-release testing.
+[verification steps](docs/verification.md) here. The [weekly catalog](docs/operations.md)
+publishes to private packages pending launch approval.
 
 | Image | Use it for | Local layers | Packages |
 | --- | --- | --- | --- |
@@ -46,7 +46,8 @@ make build IMAGE=base PLATFORM=linux/arm64 OFFLINE=1
 go run ./cmd/distroless validate images/static.toml
 ```
 
-Only `make lock` updates the locks. It uses one snapshot timestamp for both
+Use `make weekly-check` to preview a package refresh without editing the locks.
+Use `make lock` to update them locally. It uses one snapshot timestamp for both
 platforms and summarizes the changed packages and affected images. See
 [Debian inputs](packages/README.md) for authentication, offline rebuilds,
 and updates, or [contributing](CONTRIBUTING.md) for the recipe schema.
@@ -116,9 +117,9 @@ architecture. Use `make scan` to refresh scanner results independently.
 `make compare` fetches the [pinned reference](internal/comparison/pull.go)
 in isolation. Online runs of `make check IMAGE=static` and `make check-family`
 include that step. The reference never enters image assembly.
-[Private release rehearsals](docs/rehearsal.md) sign the
-index, both runnable manifests and the evidence from both native runners.
-Local builds stay unsigned. No public images are available yet.
+[Private releases](docs/operations.md) sign the index, both runnable manifests
+and the evidence from both native runners. Local builds stay unsigned.
+No public images are available yet.
 
 ## Planned distribution
 
@@ -130,6 +131,7 @@ After publication, pull the current Debian 13 static image with this command.
 
 ```sh
 docker pull ghcr.io/fewerparts/static:debian13
+make verify-release IMAGE=static REF=debian13
 ```
 
 Public pulls will require no login. Use the rolling `debian13` tag to follow
@@ -151,20 +153,19 @@ build/                        # Scratch-based Dockerfiles and pinned build setti
   *.Dockerfile                # Scratch-only inputs for the generated Bake matrix
 go.mod                        # Go module for project tooling
 cmd/distroless/               # Local Go CLI
-cmd/rehearse/                 # Manual private release workflow
+cmd/catalog/                  # Weekly checks, release planning and verification
+cmd/rehearse/                 # Shared promotion, pull tests and rollback
 internal/                     # Package locks, assembly, inventory, checks and unit tests
   rootfs/                     # Reviewed generators and filesystem rules
 Makefile                      # Local and CI command shortcuts
 tests/                        # Filesystem, runtime and compatibility fixtures
 policy/                       # Trust, content rules, size limits, vulnerability exceptions
-.github/workflows/            # Native CI and manual private release rehearsals
+.github/workflows/            # Native CI, private rehearsals and weekly maintenance
 docs/design.md                # Current detailed research and design
-SECURITY.md                   # Future reporting channel and support commitments
+docs/operations.md            # Schedule, verification, launch and recovery
+SECURITY.md                   # Reporting and support policy
 LICENSE                       # Apache-2.0 license for project code
 ```
-
-The [vulnerability policy](policy/vulnerabilities.toml) applies to private
-releases. Public distribution and scheduled updates are planned for Phase 7.
 
 ## Maintenance model
 
@@ -172,11 +173,13 @@ Use deterministic automation for package updates, advisory correlation, testing,
 release gates, and publishing. Agents propose explanations and fixes in restricted
 sandboxes. They receive no release credentials and cannot waive security policy.
 
-Start with maintainer approval for merges and releases. The goal is a daily
-automated release run that publishes only changed images after verification.
-Rescan supported releases daily even when nothing changes. Urgent fixes can
-run immediately. See the [release schedule](docs/design.md#release-schedule)
-for review rules and failure handling. No schedules are installed yet.
+Every Monday at 09:17 UTC, [Weekly catalog](.github/workflows/weekly.yml)
+checks Debian, prepares a grouped update for review, verifies source archives,
+rescans supported digests and tests all four images on amd64 and arm64.
+Only reviewed changes already on `main` can be published. Unchanged images
+keep their current tags. A maintainer merges updates after both checks pass.
+Urgent fixes and rollback are manual. See the [operating guide](docs/operations.md)
+for the weekly health check, cost controls and private launch policy.
 
 ## Roadmap
 
@@ -188,12 +191,12 @@ for review rules and failure handling. No schedules are installed yet.
 | 4 | Independently verify file inventories and layers, measure overhead, and test runtime behavior and reproducibility |
 | 5 | [Rehearse a private multi-architecture release](docs/rehearsal.md) with signed inventories, reports, update, and rollback |
 | 6 | Add [`base-nossl`, `base`, and `cc`](docs/family.md) on both architectures |
-| 7 | Publish verified images and reports, then automate daily releases of changed images |
+| 7 | [Check and publish changed images weekly](docs/operations.md) with a separate public launch decision |
 
 The [delivery plan](docs/design.md#delivery-order) lists the acceptance
 checks for each phase, including the checks required before public distribution.
 
 ## License
 
-Project code is licensed under [Apache 2.0](LICENSE). Future images will
-track the licenses of packaged components separately.
+Project code is licensed under [Apache 2.0](LICENSE). Debian components keep
+their own licenses. See the [notices and source files](docs/operations.md#notices-and-source-files).

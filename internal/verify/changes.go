@@ -192,3 +192,11 @@ func changes(before previous, target debian.Target, current inventory.Result) Ch
 	delta.Largest = delta.Largest[:min(5, len(delta.Largest))]
 	return delta
 }
+
+func CompareFiles(old, current inventory.Result) Changes {
+	before := previous{size: oci.Size{Compressed: old.Stats.Compressed, Uncompressed: old.Stats.Uncompressed}, files: map[string]inventory.Entry{}}
+	for _, r := range old.Records {
+		before.files[r.Path] = r.Entry
+	}
+	return changes(before, debian.Target{}, current)
+}

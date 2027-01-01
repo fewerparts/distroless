@@ -131,7 +131,10 @@ func indexFor(header textproto.MIMEHeader, arch string) (string, int64, error) {
 	if !slices.Contains(strings.Fields(header.Get("Architectures")), arch) {
 		return "", 0, fmt.Errorf("no architecture %s in InRelease", arch)
 	}
-	path := indexPath(arch)
+	return indexHash(header, indexPath(arch))
+}
+
+func indexHash(header textproto.MIMEHeader, path string) (string, int64, error) {
 	hashes := strings.Fields(header.Get("SHA256"))
 	if len(hashes)%3 != 0 {
 		return "", 0, errors.New("malformed InRelease SHA256 section")

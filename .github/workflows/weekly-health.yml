@@ -1,0 +1,39 @@
+name: Weekly catalog health
+
+on:
+  schedule:
+    - cron: '47 18 * * 1'
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: Simulate a missed run without opening an issue
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  health:
+    if: >-
+      github.repository == 'fewerparts/distroless' && github.ref == 'refs/heads/main' &&
+      github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - run: go build -o "$RUNNER_TEMP/catalog" ./cmd/catalog
+      - name: Detect a missed weekly run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISSUE_ALERTS: 'false'
+          DRILL: ${{ inputs.drill || false }}
+        run: '"$RUNNER_TEMP/catalog" health'

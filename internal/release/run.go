@@ -27,6 +27,7 @@ var positive = regexp.MustCompile(`^[1-9][0-9]*$`)
 type request struct {
 	promotion
 	run, name string
+	public    bool
 }
 
 func parseRequest() (request, error) {
@@ -38,7 +39,7 @@ func parseRequest() (request, error) {
 		return q, errors.New("invalid workflow run")
 	}
 	q.run = "run-" + id + "-" + attempt
-	if !slices.Contains(recipe.Images, q.image) || !slices.Contains([]string{"seed", "release", "rollback"}, q.mode) {
+	if !slices.Contains(recipe.Images, q.image) || !catalogRun() && !slices.Contains([]string{"seed", "release", "rollback"}, q.mode) {
 		return q, errors.New("unsupported private rehearsal")
 	}
 	if _, err := dateOrder(q.tag); err != nil {
@@ -51,6 +52,10 @@ func parseRequest() (request, error) {
 		if err != nil {
 			return q, fmt.Errorf("expected current rolling digest or none: %w", err)
 		}
+	}
+	if catalogRun() {
+		err := q.configureCatalog()
+		return q, err
 	}
 	if q.mode == "seed" && (q.image != "static" || q.previous != "") ||
 		q.previous == "" && (q.mode == "rollback" || (q.image == "static" && q.mode != "seed")) {
@@ -100,7 +105,7 @@ func (q request) stage(ctx context.Context, src repository) error {
 	if err := setTag(ctx, src, q.run, d, ""); err != nil {
 		return err
 	}
-	name := q.name + "-candidates"
+	name := q.candidates()
 	if err := private(ctx, name, false); err != nil {
 		return err
 	}
@@ -201,6 +206,16 @@ func (q request) sign(ctx context.Context, src repository, index digest.Digest) 
 		}
 		maps.Copy(files, f)
 	}
+	if q.destination != "" {
+		r, _, err := recipe.Load("images/" + q.image + ".toml")
+		if err != nil {
+			return err
+		}
+		q.sources, err = debian.Sources(r, false)
+		if err != nil {
+			return err
+		}
+	}
 	signed, err := q.seal(ctx, c, files, q.commit, q.tag)
 	if err != nil {
 		return err
@@ -223,6 +238,9 @@ func Run(ctx context.Context, step string) error {
 	if err := trusted(); err != nil {
 		return err
 	}
+	if (os.Getenv("CATALOG_CALL") == "true") != catalogRun() {
+		return errors.New("unexpected catalog workflow caller")
+	}
 	q, err := parseRequest()
 	if err != nil {
 		return err
@@ -233,15 +251,16 @@ func Run(ctx context.Context, step string) error {
 		}
 	}
 	var index digest.Digest
-	if step != "stage" && !(q.mode == "rollback" && step == "publish") {
+	reuse := q.mode == "rollback" || q.mode == "launch"
+	if step != "stage" && !(reuse && step == "publish") {
 		index, err = parseDigest(os.Getenv("INDEX"))
 		if err != nil {
 			return err
 		}
 	}
 	var src repository
-	if q.mode != "rollback" && slices.Contains([]string{"stage", "fetch", "report", "sign", "publish"}, step) {
-		name := q.name + "-candidates"
+	if !reuse && slices.Contains([]string{"stage", "fetch", "report", "sign", "publish"}, step) {
+		name := q.candidates()
 		if err := private(ctx, name, step == "stage"); err != nil {
 			return err
 		}
@@ -282,26 +301,29 @@ func Run(ctx context.Context, step string) error {
 	if step == "sign" && src != nil {
 		return q.sign(ctx, src, index)
 	}
-	if err := private(ctx, q.name, step == "publish" && q.previous == ""); err != nil {
+	if _, err := packageExists(ctx, q.name, q.public, step == "publish" && q.previous == ""); err != nil {
 		return err
 	}
-	q.dst, err = connect(q.name, true)
+	readOnly := step == "dated" || step == "rolling" || step == "restored" || step == "notes"
+	q.dst, err = connect(q.name, !q.public || !readOnly)
 	if err != nil {
 		return err
 	}
 	switch step {
+	case "notes":
+		return q.notes(ctx, index)
 	case "publish":
 		r, err := q.publish(ctx, src, index)
 		if err != nil {
 			return err
 		}
-		if err := private(ctx, q.name, false); err != nil {
+		if _, err := packageExists(ctx, q.name, q.public, false); err != nil {
 			return err
 		}
 		if err := reportSize(ctx, q.dst, r); err != nil {
 			return err
 		}
-		return appendFile("GITHUB_OUTPUT", "index="+r.Layout.IndexDigest.String()+"\n")
+		return appendFile("GITHUB_OUTPUT", fmt.Sprintf("index=%s\npublic=%t\n", r.Layout.IndexDigest, q.public))
 	case "move":
 		return q.move(ctx, index)
 	case "restore":
@@ -323,7 +345,7 @@ func Run(ctx context.Context, step string) error {
 		if err != nil {
 			return err
 		}
-		return pull(ctx, q.name, r, runtime.GOARCH, step != "dated")
+		return pull(ctx, q.name, r, runtime.GOARCH, step != "dated", q.public)
 	default:
 		return fmt.Errorf("unsupported rehearsal step %q for %s", step, q.mode)
 	}

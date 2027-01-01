@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -28,6 +29,8 @@ type Policy struct {
 }
 
 var reviewURL = regexp.MustCompile(`^https://github\.com/fewerparts/distroless/pull/[1-9][0-9]*$`)
+
+var ErrBlocked = errors.New("blocked by vulnerability policy")
 
 func LoadPolicy(path string, now time.Time) (Policy, error) {
 	var p Policy
@@ -82,7 +85,7 @@ func (p Policy) Evaluate(image string, r Result, now time.Time, fresh bool) ([]s
 		allowed = append(allowed, fmt.Sprintf("%s until %s (%s) %s", key, e.Expires, e.Review, e.Reason))
 	}
 	if len(blocked) > 0 {
-		return allowed, fmt.Errorf("blocked by vulnerability policy: %s", strings.Join(blocked, ", "))
+		return allowed, fmt.Errorf("%w: %s", ErrBlocked, strings.Join(blocked, ", "))
 	}
 	return allowed, nil
 }
