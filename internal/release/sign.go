@@ -34,15 +34,21 @@ type signatures interface {
 
 type cosign struct{ binary string }
 
+func cosignArtifact(osName, arch string) tool.Artifact {
+	pin := map[string]struct {
+		size int64
+		sha  string
+	}{
+		"linux/amd64":  {147611357, "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"},
+		"linux/arm64":  {138265318, "c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977"},
+		"darwin/arm64": {100220306, "b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150522"},
+		"darwin/amd64": {107200211, "95e7b4de8ede9874d7e3550e80ba792341490fa6ad33b8dd704dec9fa86943b6"},
+	}[osName+"/"+arch]
+	return tool.Artifact{Release: "sigstore/cosign/releases/download/v3.1.7", Filename: "cosign-" + osName + "-" + arch, Size: pin.size, SHA256: pin.sha}
+}
+
 func install(ctx context.Context, dir string) (cosign, error) {
-	a := tool.Artifact{Release: "sigstore/cosign/releases/download/v3.1.7", Filename: "cosign-" + runtime.GOOS + "-" + runtime.GOARCH,
-		SHA256: map[string]string{
-			"linux/amd64":  "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe",
-			"linux/arm64":  "c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977",
-			"darwin/arm64": "b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150522",
-			"darwin/amd64": "95e7b4de8ede9874d7e3550e80ba792341490fa6ad33b8dd704dec9fa86943b6",
-		}[runtime.GOOS+"/"+runtime.GOARCH]}
-	data, err := a.Read(ctx, false)
+	data, err := cosignArtifact(runtime.GOOS, runtime.GOARCH).Read(ctx, false)
 	if err != nil {
 		return cosign{}, err
 	}
