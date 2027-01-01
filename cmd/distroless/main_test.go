@@ -38,6 +38,10 @@ func TestCLI(t *testing.T) {
 		{"fetch cannot update", []string{"fetch", "-snapshot", "20260101T000000Z", path}, 2, "flag provided but not defined"},
 		{"invalid fetch recipe", []string{"fetch", bad}, 1, bad},
 		{"fetch unsupported target", []string{"fetch", "-platform", "linux/arm", path}, 1, "unsupported platform"},
+		{"unsupported build target", []string{"build", "-platform", "linux/arm", path}, 1, "unsupported platform"},
+		{"no build overrides", []string{"build", "-context", "docker-image://debian:13"}, 2, "flag provided but not defined"},
+		{"bad inspect recipe", []string{"inspect", bad}, 1, bad},
+		{"tools command", []string{"tools", path}, 2, "Usage:"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer

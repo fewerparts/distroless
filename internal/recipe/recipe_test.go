@@ -25,7 +25,7 @@ func TestStaticRecipe(t *testing.T) {
 	if r.Name != "static" || r.Suite != "trixie" || r.User != (User{UID: 65532, GID: 65532}) {
 		t.Fatalf("unexpected static configuration: %+v", r)
 	}
-	if len(r.Platforms) != 2 || len(r.Packages) != 6 || len(r.Files) != 4 || len(r.Directories) != 3 {
+	if len(r.Platforms) != 2 || len(r.Packages) != 6 || len(r.Files) != 5 || len(r.Directories) != 3 {
 		t.Fatalf("incomplete static recipe: %+v", r)
 	}
 	reversed := strings.Replace(source, `"linux/amd64", "linux/arm64"`, `"linux/arm64", "linux/amd64"`, 1)

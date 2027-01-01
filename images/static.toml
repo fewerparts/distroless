@@ -67,6 +67,13 @@ inputs = ["ca-certificates:/usr/share/ca-certificates/mozilla/*.crt"]
 mode = 0o644
 reason = "Give TLS clients a single CA trust bundle"
 
+[[file]]
+path = "/etc/localtime"
+generator = "localtime"
+inputs = ["tzdata:/usr/share/zoneinfo/Etc/UTC"]
+mode = 0o777
+reason = "Default local time to UTC and resolve the timezone database's localtime link"
+
 [[directory]]
 path = "/home/nonroot"
 mode = 0o755

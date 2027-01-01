@@ -3,9 +3,9 @@
 Research date: 2026-11-06. This document separates observations from the upstream
 repository from recommendations for this project. Links to `main` are mutable;
 this is a design review of public source, not a security audit or verification of
-published image bytes. The first two phases provide recipe validation,
-authenticated Debian package locks, and native CI checks. Image builds,
-scheduled updates, and registry publication are still planned.
+published image bytes. The first three phases provide recipe validation,
+authenticated Debian package locks, native CI checks, offline assembly,
+and a local OCI index. Scheduled updates and publication are still planned.
 
 ## Direction
 
@@ -232,7 +232,9 @@ also covers commands and runtime tests planned for later phases.
 | `make lock` | Refresh selected inputs and show the package changes for review |
 | `make check-locks` | Reproduce the selected locks from signed Debian metadata |
 | `make fetch` | Verify the locks and cache the exact package archives for offline use |
+| `make tools` | Stage pinned native build tools without pulling a builder image |
 | `make build` | Fetch verified locked inputs and build a local OCI image without rewriting locks |
+| `make inspect` | Compare an existing OCI archive and its file inventories to verified inputs |
 | `make test` | Run Go unit tests and applicable filesystem and runtime checks |
 | `make scan` | Scan the selected image and report package coverage and findings |
 | `make verify` | Check the selected candidate and produce a readable summary and machine-readable report |
@@ -242,8 +244,8 @@ platforms by default. Lock updates always cover both platforms to keep their
 snapshots consistent. Allow a single-platform override for verification and
 development, such as `make fetch PLATFORM=linux/arm64`. Local runtime tests
 default to the host architecture, so an Apple silicon Mac tests the Linux
-arm64 image. Run the
-same tests on native Linux runners for both architectures in CI. Report
+arm64 image. Run the same tests on native Linux runners for both architectures
+in CI. Report
 the platform and digest under test. Fail clearly if a requested native test
 cannot run. A single-platform build cannot qualify for release.
 
@@ -729,6 +731,9 @@ An update fixture identifies the changed packages and affected images.
 An undeclared dependency fails validation.
 
 ### Phase 3 — Build the first local image
+
+See the [local build guide](../build/README.md) for the commands, isolation
+boundaries, and artifact layout.
 
 Use the [offline build procedure](#allowed-build-inputs) to assemble `static`
 from scratch on an empty builder. Generate identities, CA trust, NSS

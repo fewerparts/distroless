@@ -6,32 +6,34 @@ Fewer Parts will offer a small set of Debian-based images that run as nonroot
 by default. We’ll publish the build recipe and exact package versions for each
 image so you can inspect its contents and rebuild it locally.
 
-**Phase 2** adds reviewed [amd64](packages/trixie/amd64.lock.toml) and
-[arm64](packages/trixie/arm64.lock.toml) package locks. The Go CLI authenticates
-Debian metadata, downloads the exact archives for the [static recipe](images/static.toml),
-and checks the selected files. Image assembly starts in Phase 3.
+**Phase 3** builds the [static recipe](images/static.toml) locally for Linux
+amd64 and arm64. One OCI index contains both runnable manifests and BuildKit
+provenance. Each platform has a separate inventory that traces every path
+to a verified package or a reviewed generator.
 
 ## Quick start
 
 Use Go 1.26 or newer, GNU Make, and `gpgv` from GnuPG. Run these commands
-from the repository root. The first run downloads Go modules. No container
-daemon, parent image, or registry credentials are required.
+from the repository root. Building also needs a local Linux Docker engine.
+The first run downloads Go modules, verified Debian archives and pinned
+BuildKit and Buildx binaries. You need no registry credentials or parent image.
 
 ```sh
 make help
 make test
-make fetch
-make fetch OFFLINE=1
+make tools fetch
+make build OFFLINE=1
+make inspect OFFLINE=1
 ```
 
-`make fetch` authenticates the committed locks and caches verified inputs for
-both platforms. With `OFFLINE=1`, it repeats every Debian check using only
-that cache. Run `make check` for the full CI sequence of validation, tests,
-lint, fetch, and offline replay. Both native Linux runners use this command.
-To work on one target, use
+Find the OCI archive at `out/static/oci.tar`, alongside `build.json` and the
+compressed file inventories. See [local builds](build/README.md) for the
+isolation model and how to inspect a path. Run `make check` for the full CI
+sequence on a native Linux Docker engine. Use `make validate test lint` for
+quick checks without Docker. To work on one target, use
 
 ```sh
-make fetch PLATFORM=linux/arm64
+make build PLATFORM=linux/arm64
 go run ./cmd/distroless validate images/static.toml
 ```
 
@@ -64,14 +66,14 @@ there is clear demand and capacity to maintain them.
 
 ## Building from scratch
 
-Every Fewer Parts image will start from [`FROM scratch`](https://docs.docker.com/build/building/base-images/#create-a-minimal-base-image-using-scratch).
-That gives us an empty filesystem. We will build every layer ourselves without
+Every Fewer Parts image starts from [`FROM scratch`](https://docs.docker.com/build/building/base-images/#create-a-minimal-base-image-using-scratch).
+That gives us an empty filesystem. We build every layer ourselves without
 pulling a Debian, Google Distroless, or other prebuilt base image.
 
 Debian 13 supplies individual packages. For example, `static` uses certificate
 and timezone data, while `base-nossl` adds the glibc runtime. Our Go tooling
-verifies the packages and checks the selected inputs. During assembly it will
-generate assets such as the CA bundle. Each file must trace back to a locked
+verifies the packages and checks the selected inputs. During assembly it
+generates assets such as the CA bundle. Each file must trace back to a locked
 package or a reviewed generator.
 See [image construction](docs/design.md#image-construction) for how we will
 check this on both architectures.
@@ -92,13 +94,12 @@ Authenticated Debian metadata -> committed locks for amd64 and arm64
                  sign evidence -> verify -> promote digest
 ```
 
-BuildKit and Buildx Bake will package the local archives for both architectures.
-The build must work offline once the tools and verified inputs are available.
+BuildKit and Buildx Bake package the local archives for both architectures.
+Assembly and export run offline once the tools and verified inputs are available.
 
 ## Planned build commands
 
-Later phases will add `make build` for multi-architecture images,
-`make scan` for Trivy, and `make verify` for release checks.
+Later phases will add `make scan` for Trivy and `make verify` for release checks.
 The default build will use the committed locks for both
 architectures. Runtime tests will run on the native architecture.
 
@@ -146,7 +147,7 @@ images/                       # TOML image recipes
 packages/                     # Debian origins, archive trust, per-platform TOML locks
 rootfs/                       # Reviewed generated assets and filesystem rules
 build/                        # Scratch-based Dockerfiles and pinned build settings
-  docker-bake.hcl             # Generated/validated family and platform matrix
+  static.Dockerfile           # Scratch-only input for the generated Bake matrix
 go.mod                        # Go module for project tooling
 cmd/distroless/               # Go CLI entry point
 internal/                     # Package locks, assembly, inventory, checks and unit tests
@@ -159,8 +160,8 @@ SECURITY.md                   # Future reporting channel and support commitments
 LICENSE                       # Apache-2.0 license for project code
 ```
 
-The CLI, recipe, package locks, tests, and CI workflow are present. Filesystem
-assembly, image builds, and release policy will follow in later phases.
+The CLI, recipe, package locks, offline build, tests, and CI workflow are
+present. Release policy and publication will follow in later phases.
 
 ## Maintenance model
 

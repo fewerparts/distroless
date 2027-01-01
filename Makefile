@@ -4,7 +4,7 @@ SNAPSHOT ?=
 OFFLINE ?= false
 export IMAGE PLATFORM SNAPSHOT OFFLINE
 
-.PHONY: help validate lock check-locks fetch test lint check
+.PHONY: help validate lock check-locks fetch tools build inspect test lint check
 
 help:
 	@printf '%s\n' \
@@ -15,12 +15,15 @@ help:
 		'make lock         Refresh both Debian locks (optional SNAPSHOT=YYYYMMDDThhmmssZ)' \
 		'make check-locks  Authenticate and reproduce reviewed locks' \
 		'make fetch        Check locks and verify .deb archives' \
+		'make tools        Prepare pinned BuildKit and Buildx binaries' \
+		'make build        Assemble static from scratch and export out/static/oci.tar' \
+		'make inspect      Check the exported OCI layers against verified inputs' \
 		'make test         Run Go tests' \
 		'make lint         Check formatting, module files, and go vet' \
-		'make check        Validate, test, lint, fetch, and verify offline as in CI' \
+		'make check        Run native CI checks, offline build, and independent inspection' \
 		'' \
 		'Example: make fetch IMAGE=static PLATFORM=linux/arm64' \
-		'Use OFFLINE=1 for check, check-locks, or fetch with cached Debian inputs.'
+		'Stage inputs with make tools fetch, then use OFFLINE=1 for local builds.'
 
 validate:
 	go run ./cmd/distroless validate -platform="$$PLATFORM" "images/$$IMAGE.toml"
@@ -34,6 +37,12 @@ check-locks:
 fetch:
 	go run ./cmd/distroless fetch -platform="$$PLATFORM" -offline="$$OFFLINE" "images/$$IMAGE.toml"
 
+tools:
+	go run ./cmd/distroless tools -offline="$$OFFLINE"
+
+build inspect:
+	go run ./cmd/distroless $@ -platform="$$PLATFORM" -offline="$$OFFLINE" "images/$$IMAGE.toml"
+
 test:
 	go test ./...
 
@@ -44,7 +53,6 @@ lint:
 	go vet ./...
 
 check: validate test lint
-	$(MAKE) fetch
-ifeq ($(OFFLINE),false)
-	$(MAKE) fetch OFFLINE=1
-endif
+	$(MAKE) tools fetch
+	$(MAKE) build OFFLINE=1
+	$(MAKE) inspect OFFLINE=1

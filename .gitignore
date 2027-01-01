@@ -14,3 +14,5 @@ wheels/
 
 # Verified Debian metadata and package archives
 /.cache/debian/
+/.cache/tools/
+/out/

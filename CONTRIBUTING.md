@@ -9,8 +9,8 @@ runners with read-only repository access.
 
 Use Go 1.26 or newer, GNU Make, and GnuPG's `gpgv` from the repository root.
 On Debian and Ubuntu, install the `gpgv` package. On macOS, Homebrew's
-`gnupg` includes `gpgv`. Only the signature tests and Debian input commands
-need `gpgv`.
+`gnupg` includes `gpgv`. Builds require a local Linux Docker engine with
+the host CPU architecture. See [building static](build/README.md).
 
 | Command | Purpose |
 | --- | --- |
@@ -18,12 +18,15 @@ need `gpgv`.
 | `make validate` | Validate `images/static.toml` for both platforms |
 | `make test` | Run Go tests, including offline Debian fixtures |
 | `make lint` | Check gofmt, module consistency, and go vet |
-| `make check` | Run validation, tests, lint, verified fetch, and offline replay |
+| `make check` | Run validation, tests, lint, verified fetch, offline build and independent inspection |
+| `make tools` | Stage pinned BuildKit and Buildx binaries |
+| `make build` | Export a local scratch OCI archive and file inventories |
+| `make inspect` | Reconstruct expectations and check the archive against the inventories |
 | `make check-locks` | Reproduce the selected locks from authenticated metadata without fetching archives |
 | `make fetch` | Check locks, then verify and cache the exact archives and inspect their payloads |
 | `make lock` | Refresh both locks together and show changes for review |
 
-`make check` needs access to Debian Snapshot on the first run. After the
+`make check` needs access to Debian Snapshot and GitHub on the first run. After the
 cache is populated, use `make check OFFLINE=1`. For a quick local check
 without any Debian downloads, use `make validate test lint`.
 
@@ -69,8 +72,9 @@ copyright file belong in the image. The NSS generator takes no external inputs.
 
 Use TOML octal integers for modes. For example, `/tmp` needs `0o1777` so it
 has the sticky bit. The recipe declares the package metadata directory.
-Later phases will derive its individual status and checksum files from the
-verified packages and record their licenses and origins in the inventory.
+The assembler derives its individual status and checksum files from the
+verified packages and records their licenses and origins in the inventory.
+`/etc/localtime` is a generated symlink to the packaged UTC zone.
 
 To exercise a rejected recipe, add `base = "debian:13"` at the top of a
 draft. Validation should fail with `unknown field "base"` before any Debian
