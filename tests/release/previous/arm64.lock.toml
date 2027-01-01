@@ -1,0 +1,106 @@
+format = 1
+suite = "trixie"
+snapshot = "20261101T000000Z"
+architecture = "arm64"
+
+[[repository]]
+suite = "trixie"
+url = "https://snapshot.debian.org/archive/debian/20261101T000000Z/dists/trixie/"
+date = "Sat, 12 Sep 2026 07:55:41 UTC"
+inrelease_size = 140421
+inrelease_sha256 = "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675"
+index = "main/binary-arm64/Packages.xz"
+index_size = 9614192
+index_sha256 = "be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd"
+
+[[repository]]
+suite = "trixie-updates"
+url = "https://snapshot.debian.org/archive/debian/20261101T000000Z/dists/trixie-updates/"
+date = "Sat, 31 Oct 2026 20:13:23 UTC"
+valid_until = "Sat, 07 Nov 2026 20:13:23 UTC"
+inrelease_size = 47340
+inrelease_sha256 = "941f8837aeb81f81e01edcb533004a886814a9a472e14c4cf707aad04ac6a2d6"
+index = "main/binary-arm64/Packages.xz"
+index_size = 1108
+index_sha256 = "7b52592d46eb9bf694ffd99b90fb521064a6bfd1d0a9f69f22cabf31cb7ea38e"
+
+[[repository]]
+suite = "trixie-security"
+url = "https://snapshot.debian.org/archive/debian-security/20261101T000000Z/dists/trixie-security/"
+date = "Sat, 31 Oct 2026 22:26:51 UTC"
+valid_until = "Sat, 07 Nov 2026 22:26:51 UTC"
+inrelease_size = 43409
+inrelease_sha256 = "cb4c3601d733578e1fc7c70a6601e65dd0f3b8bb1d11c9d0ed0d2221c37ac596"
+index = "main/binary-arm64/Packages.xz"
+index_size = 292048
+index_sha256 = "7aa308c3cab9191e2c44a101ada1479dcee617fbe1511255afce9a34dd53e607"
+
+[[package]]
+name = "base-files"
+version = "13.8+deb13u7"
+architecture = "arm64"
+source = "base-files"
+source_version = "13.8+deb13u7"
+pre_depends = "awk"
+suite = "trixie"
+filename = "pool/main/b/base-files/base-files_13.8+deb13u7_arm64.deb"
+size = 88244
+sha256 = "5330362213dc8b9327a56383104235c269797d5db2fd8688f535298d4c44e4d2"
+
+[[package]]
+name = "ca-certificates"
+version = "20250419+deb13u1"
+architecture = "all"
+source = "ca-certificates"
+source_version = "20250419+deb13u1"
+depends = "openssl (>= 1.1.1), debconf (>= 0.5) | debconf-2.0"
+suite = "trixie-security"
+filename = "pool/updates/main/c/ca-certificates/ca-certificates_20250419+deb13u1_all.deb"
+size = 160720
+sha256 = "c10585ac22c7f617a73d394eea29ba71d0356f350ae973b19043d1b017f80f54"
+
+[[package]]
+name = "media-types"
+version = "13.0.0"
+architecture = "all"
+source = "media-types"
+source_version = "13.0.0"
+suite = "trixie"
+filename = "pool/main/m/media-types/media-types_13.0.0_all.deb"
+size = 29336
+sha256 = "0788e4b0b72db1bcf74a19cb24c3511e7770ad0b341f0f30e361701c3072f53e"
+
+[[package]]
+name = "netbase"
+version = "6.5"
+architecture = "all"
+source = "netbase"
+source_version = "6.5"
+suite = "trixie"
+filename = "pool/main/n/netbase/netbase_6.5_all.deb"
+size = 12436
+sha256 = "76bafa92947ebd37b0a6f9ec6570412041f56edebc1c66d323731216d318471e"
+
+[[package]]
+name = "tzdata"
+version = "2026f-0+deb13u1"
+architecture = "all"
+source = "tzdata"
+source_version = "2026f-0+deb13u1"
+depends = "debconf (>= 0.5) | debconf-2.0"
+suite = "trixie-updates"
+filename = "pool/main/t/tzdata/tzdata_2026f-0+deb13u1_all.deb"
+size = 267528
+sha256 = "2c1c561091402883430d0d47c57a3c0aa00b44afc8a6239265065a87211a5c11"
+
+[[package]]
+name = "tzdata-legacy"
+version = "2026f-0+deb13u1"
+architecture = "all"
+source = "tzdata"
+source_version = "2026f-0+deb13u1"
+depends = "tzdata"
+suite = "trixie-updates"
+filename = "pool/main/t/tzdata/tzdata-legacy_2026f-0+deb13u1_all.deb"
+size = 186704
+sha256 = "92bb8f5ee8f87e6ee641ec3b24876d2d83b64dd1d7fe864b1cceac4cea7f1549"

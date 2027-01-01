@@ -65,7 +65,7 @@ func TestImage(ctx context.Context, layout *oci.Layout, img oci.Image) (Run, err
 	if err != nil {
 		return run, err
 	}
-	if err := checkLoaded(raw, img); err != nil {
+	if err := CheckLoaded(raw, img); err != nil {
 		return run, err
 	}
 	id, err := docker.Text(ctx, nil, "create", "--name", name, "--pull=never", "--network=none", "--read-only",
@@ -86,7 +86,7 @@ func TestImage(ctx context.Context, layout *oci.Layout, img oci.Image) (Run, err
 	return run, run.Validate(img.Config.Architecture)
 }
 
-func checkLoaded(raw []byte, img oci.Image) error {
+func CheckLoaded(raw []byte, img oci.Image) error {
 	var loaded []struct {
 		ID               digest.Digest
 		OS, Architecture string

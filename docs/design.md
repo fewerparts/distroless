@@ -779,7 +779,8 @@ This is the first implementation milestone.
 
 ### Phase 5 — Rehearse release and recovery privately
 
-Implement the [private GHCR rehearsal](#release-and-rollback) with a reviewed
+Follow the [private rehearsal runbook](rehearsal.md) and the
+[release and rollback requirements](#release-and-rollback). Use a reviewed
 release workflow, vulnerability policy, Cosign signatures, SBOM, and provenance.
 Release one candidate, update a locked package, release again, and restore
 the earlier rolling tag. Measure elapsed time, runner usage, and storage.

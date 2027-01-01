@@ -60,7 +60,7 @@ func Build(ctx context.Context, in Inputs, offline bool, dir string, log io.Writ
 	if err != nil {
 		return nil, err
 	}
-	c, err := verify(raw, expected)
+	c, err := VerifyArchive(raw, expected)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func InspectArchive(in Inputs, dir string) (*Candidate, error) {
 	if err != nil {
 		return nil, err
 	}
-	return verify(raw, expected)
+	return VerifyArchive(raw, expected)
 }
 
 func (c *Candidate) CheckInventory(dir string, i int) error {
@@ -152,7 +152,7 @@ func (c *Candidate) CheckInventory(dir string, i int) error {
 	return nil
 }
 
-func verify(raw []byte, expected []oci.Expected) (*Candidate, error) {
+func VerifyArchive(raw []byte, expected []oci.Expected) (*Candidate, error) {
 	l, err := oci.Read(raw)
 	if err != nil {
 		return nil, err

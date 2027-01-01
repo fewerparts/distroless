@@ -22,11 +22,11 @@ func TestLoadedImageAndNativePlatform(t *testing.T) {
 	img.Config.RootFS.DiffIDs = []digest.Digest{digest.FromString("expected layer")}
 	data := fmt.Sprintf(`[{"Id":%q,"Os":"linux","Architecture":"arm64","RootFS":{"Layers":[%q]},"Config":{"User":"65532:65532"}}]`,
 		img.Manifest.Config.Digest, img.Config.RootFS.DiffIDs[0])
-	if err := checkLoaded([]byte(data), img); err != nil {
+	if err := CheckLoaded([]byte(data), img); err != nil {
 		t.Fatal(err)
 	}
 	for _, part := range []string{"65532:65532", "arm64", img.Manifest.Config.Digest.String(), img.Config.RootFS.DiffIDs[0].String()} {
-		if err := checkLoaded([]byte(strings.Replace(data, part, "changed", 1)), img); err == nil {
+		if err := CheckLoaded([]byte(strings.Replace(data, part, "changed", 1)), img); err == nil {
 			t.Errorf("accepted changed %s", part)
 		}
 	}

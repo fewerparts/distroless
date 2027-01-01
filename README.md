@@ -6,7 +6,7 @@ Fewer Parts will offer a small set of Debian-based images that run as nonroot
 by default. We’ll publish the build recipe and exact package versions for each
 image so you can inspect its contents and rebuild it locally.
 
-**Phase 4** verifies the [static recipe](images/static.toml) on native Linux
+We verify the [static recipe](images/static.toml) on native Linux
 amd64 and arm64. Each local OCI archive contains both runnable manifests and
 BuildKit provenance by default. Every file traces to a verified package or a
 reviewed generator. The [verification guide](docs/verification.md) covers
@@ -119,8 +119,9 @@ architecture. Use `make scan` to refresh scanner results independently.
 
 Only `make compare` and the online `make check` that invokes it fetch the
 [pinned reference](internal/comparison/pull.go). The reference never enters
-image assembly. The current reports and inventories are unsigned. Phase 5
-will rehearse signing and recovery in a private registry.
+image assembly. [Private release rehearsals](docs/rehearsal.md) sign the
+index, both runnable manifests and the evidence from both native runners.
+Local builds stay unsigned. No public images are available yet.
 
 ## Planned distribution
 

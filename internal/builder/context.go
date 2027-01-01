@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/fewerparts/distroless/internal/debian"
+	"github.com/fewerparts/distroless/internal/oci"
 )
 
 const dockerfile = "FROM scratch\nADD static.tar /\nUSER 65532:65532\n"
@@ -29,7 +30,7 @@ func bake(targets []debian.Target) ([]byte, error) {
 			"dockerfile": "Dockerfile",
 			"platforms":  []string{"linux/" + arch},
 			"args":       map[string]string{"SOURCE_DATE_EPOCH": "0"},
-			"labels":     map[string]string{"io.fewerparts.debian.lock.sha256": target.LockSHA256},
+			"labels":     map[string]string{"io.fewerparts.debian.lock.sha256": target.LockSHA256, "org.opencontainers.image.source": oci.Source},
 			"attest":     []map[string]string{{"type": "provenance", "mode": "min"}},
 			"output":     []map[string]string{{"type": "oci", "dest": arch + ".tar", "compression": "gzip", "compression-level": "6", "force-compression": "true", "rewrite-timestamp": "true"}},
 		}
