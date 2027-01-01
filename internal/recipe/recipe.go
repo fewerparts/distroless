@@ -90,6 +90,7 @@ func (r Recipe) validate() error {
 		"/etc/passwd":        {Mode: 0o644, Generator: "passwd", Inputs: []string{"user.uid", "user.gid"}},
 		"/etc/group":         {Mode: 0o644, Generator: "group", Inputs: []string{"user.gid"}},
 		"/etc/nsswitch.conf": {Mode: 0o644, Generator: "nsswitch"},
+		"/etc/localtime":     {Mode: 0o777, Generator: "localtime", Inputs: []string{"tzdata:/usr/share/zoneinfo/Etc/UTC"}},
 		"/etc/ssl/certs/ca-certificates.crt": {
 			Mode: 0o644, Generator: "ca-bundle",
 			Inputs: []string{"ca-certificates:/usr/share/ca-certificates/mozilla/*.crt"},

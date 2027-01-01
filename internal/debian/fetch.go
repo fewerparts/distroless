@@ -15,22 +15,39 @@ import (
 	"github.com/fewerparts/distroless/internal/recipe"
 )
 
-func (c cache) fetch(r recipe.Recipe, l lock) error {
+type Archive struct {
+	Package
+	Data []byte
+}
+
+type Target struct {
+	Architecture string
+	LockSHA256   string
+	Archives     []Archive
+}
+
+func (c cache) fetch(r recipe.Recipe, l lock) (Target, error) {
+	lockBytes, err := l.encode()
+	if err != nil {
+		return Target{}, err
+	}
+	target := Target{Architecture: l.Architecture, LockSHA256: digest(lockBytes)}
 	for _, pkg := range l.Packages {
 		i := slices.IndexFunc(repositories, func(repo repository) bool { return repo.codename == pkg.Suite })
 		if i < 0 {
-			return fmt.Errorf("%s: unknown suite %q", pkg.Name, pkg.Suite)
+			return Target{}, fmt.Errorf("%s: unknown suite %q", pkg.Name, pkg.Suite)
 		}
 		url := repositories[i].baseURL(l.Snapshot) + pkg.Filename
 		data, err := c.get(url, pkg.SHA256, pkg.Size)
 		if err != nil {
-			return fmt.Errorf("%s: %w", pkg.Name, err)
+			return Target{}, fmt.Errorf("%s: %w", pkg.Name, err)
 		}
 		if err := verifyDeb(data, pkg, r); err != nil {
-			return fmt.Errorf("%s: %w", pkg.Name, err)
+			return Target{}, fmt.Errorf("%s: %w", pkg.Name, err)
 		}
+		target.Archives = append(target.Archives, Archive{pkg, data})
 	}
-	return nil
+	return target, nil
 }
 
 func verifyDeb(data []byte, pkg Package, r recipe.Recipe) error {

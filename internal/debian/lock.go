@@ -213,49 +213,67 @@ func Update(r recipe.Recipe, snapshot string, out io.Writer) error {
 	return nil
 }
 
-func Verify(r recipe.Recipe, platform string, offline, fetch bool, out io.Writer) error {
+func (c cache) verifyLocks(r recipe.Recipe, platform string, out io.Writer) ([]lock, error) {
 	pair, err := readPair(r)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	archs := architectures
 	if platform != "" {
 		if !slices.Contains(r.Platforms, platform) {
-			return fmt.Errorf("unsupported platform %q", platform)
+			return nil, fmt.Errorf("unsupported platform %q", platform)
 		}
 		archs = []string{strings.TrimPrefix(platform, "linux/")}
 	}
 	stamp, err := parseSnapshot(pair[0].Snapshot)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	c := newCache(offline)
 	locks, err := c.resolve(r, archs, stamp, stamp, pair[0].Releases)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, l := range locks {
 		data, err := l.encode()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		name := lockPath(l.Architecture)
 		raw, err := os.ReadFile(name)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !bytes.Equal(data, raw) {
-			return fmt.Errorf("%s does not match authenticated snapshot %s, review and run make lock", name, l.Snapshot)
+			return nil, fmt.Errorf("%s does not match authenticated snapshot %s, review and run make lock", name, l.Snapshot)
 		}
 		fmt.Fprintf(out, "%s: reproduced from authenticated snapshot %s\n", name, l.Snapshot)
 	}
+	return locks, nil
+}
+
+func Verify(r recipe.Recipe, platform string, offline, fetch bool, out io.Writer) error {
 	if fetch {
-		for _, l := range locks {
-			if err := c.fetch(r, l); err != nil {
-				return fmt.Errorf("%s linux/%s: %w", r.Name, l.Architecture, err)
-			}
-			fmt.Fprintf(out, "%s linux/%s: verified %d archives in %s\n", r.Name, l.Architecture, len(l.Packages), cacheDir)
-		}
+		_, err := Inputs(r, platform, offline, out)
+		return err
 	}
-	return nil
+	_, err := newCache(offline).verifyLocks(r, platform, out)
+	return err
+}
+
+func Inputs(r recipe.Recipe, platform string, offline bool, out io.Writer) ([]Target, error) {
+	c := newCache(offline)
+	locks, err := c.verifyLocks(r, platform, out)
+	if err != nil {
+		return nil, err
+	}
+	var targets []Target
+	for _, l := range locks {
+		target, err := c.fetch(r, l)
+		if err != nil {
+			return nil, fmt.Errorf("%s linux/%s: %w", r.Name, l.Architecture, err)
+		}
+		fmt.Fprintf(out, "%s linux/%s: verified %d archives in %s\n", r.Name, l.Architecture, len(l.Packages), cacheDir)
+		targets = append(targets, target)
+	}
+	return targets, nil
 }

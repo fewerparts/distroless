@@ -15,7 +15,7 @@ func TestFetchRejectsModifiedArchive(t *testing.T) {
 	if err := writeFile(filepath.Join(cacheDir, pkg.SHA256), []byte("evil")); err != nil {
 		t.Fatal(err)
 	}
-	err := newCache(true).fetch(recipe.Recipe{}, lock{Packages: []Package{pkg}})
+	_, err := newCache(true).fetch(recipe.Recipe{}, lock{Packages: []Package{pkg}})
 	requireError(t, err, "expected SHA-256")
 }
 
