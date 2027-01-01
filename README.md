@@ -2,9 +2,9 @@
 
 Opinionated distroless container images. Simple to use, understand, and rebuild.
 
-Fewer Parts aims to compete directly with Google Distroless for production
-workloads. We will test the same applications on both projects' Debian-based
-images and document where our choices differ, including our nonroot default.
+Fewer Parts will offer a small set of Debian-based images that run as nonroot
+by default. We’ll publish the build recipe and exact package versions for each
+image so you can inspect its contents and rebuild it locally.
 
 Status: research and design only. No image recipes, CI, agents, registry
 publication, or scheduled automation are implemented.

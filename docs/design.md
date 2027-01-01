@@ -7,10 +7,10 @@ published image bytes. No automation or registry publication has been configured
 
 ## Direction
 
-Compete directly with Google Distroless for production workloads. Give developers
-a simpler way to choose a base image, understand why each package is present,
-and reproduce the build locally with the same commands used in CI. Use Debian
-packages and BuildKit, with public recipes and verifiable release evidence.
+Make it easy to choose a base image for production, understand why each package
+is present, and reproduce the build locally with the same commands used in CI.
+Use Debian packages and BuildKit, with public recipes and verifiable release
+evidence.
 
 Google Distroless is our benchmark for application compatibility. The Fewer
 Parts image contract defines what we support. We can choose different defaults,
