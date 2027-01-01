@@ -20,6 +20,7 @@ type Artifact struct {
 	Release  string
 	Filename string
 	SHA256   string
+	Size     int64
 }
 
 func (a Artifact) Read(ctx context.Context, offline bool) ([]byte, error) {
@@ -59,9 +60,19 @@ func (a Artifact) Read(ctx context.Context, offline bool) ([]byte, error) {
 		src = file
 	}
 	defer src.Close()
-	data, err := io.ReadAll(io.LimitReader(src, 128<<20))
+	limit := int64(128 << 20)
+	if a.Size < 0 || a.Size > 192<<20 {
+		return nil, fmt.Errorf("%s: invalid pinned size %d", a.Filename, a.Size)
+	}
+	if a.Size > 0 {
+		limit = a.Size
+	}
+	data, err := io.ReadAll(io.LimitReader(src, limit+1))
 	if err != nil {
 		return nil, err
+	}
+	if int64(len(data)) > limit || a.Size > 0 && int64(len(data)) != a.Size {
+		return nil, fmt.Errorf("%s: unexpected size %d (limit %d, pinned %d)", a.Filename, len(data), limit, a.Size)
 	}
 	if got := fmt.Sprintf("%x", sha256.Sum256(data)); got != a.SHA256 {
 		return nil, fmt.Errorf("%s: expected SHA-256 %s, got %s", a.Filename, a.SHA256, got)
