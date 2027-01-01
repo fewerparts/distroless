@@ -99,6 +99,8 @@ func connect(name string, authenticated bool) (*remote.Repository, error) {
 	if authenticated {
 		c.Credential = auth.StaticCredential("ghcr.io", auth.Credential{Username: os.Getenv("GITHUB_ACTOR"), Password: os.Getenv("GITHUB_TOKEN")})
 	}
+	// GHCR rejects manifest DELETE, and rehearsals retain earlier evidence.
+	repo.SkipReferrersGC = true
 	repo.Client = c
 	return repo, nil
 }
