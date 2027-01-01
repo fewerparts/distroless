@@ -133,3 +133,23 @@ func TestFailedVerificationReplacesStaleSuccess(t *testing.T) {
 		t.Fatalf("misleading failure report: %s", data)
 	}
 }
+
+func TestInventoryFailureIsScopedToSubject(t *testing.T) {
+	dir := t.TempDir()
+	c := &candidate.Candidate{}
+	r := Report{}
+	for _, arch := range []string{"amd64", "arm64"} {
+		img := oci.Image{Inventory: inventory.Result{Data: []byte(arch)}}
+		img.Config.Architecture = arch
+		c.Images = append(c.Images, img)
+		c.Summary.Platforms = append(c.Summary.Platforms, candidate.Platform{Platform: "linux/" + arch, Manifest: "subject-" + arch})
+		if err := candidate.Write(dir, arch+".inventory.jsonl.gz", []byte("amd64")); err != nil {
+			t.Fatal(err)
+		}
+		r.Platforms = append(r.Platforms, Platform{Checks: map[string]string{}})
+	}
+	err := r.checkInventories(c, dir)
+	if err == nil || !strings.Contains(err.Error(), "linux/arm64 subject-arm64") || r.Platforms[0].Checks["inventory"] != "pass" || r.Platforms[1].Checks["inventory"] != "fail" {
+		t.Fatalf("expected only arm64 to fail, got %v and %+v", err, r)
+	}
+}

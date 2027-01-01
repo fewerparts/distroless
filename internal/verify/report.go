@@ -47,7 +47,4 @@ func (r Report) print(out io.Writer, path string) {
 			fmt.Fprintf(out, "    PLATFORM %s\n", data)
 		}
 	}
-	if r.Error != "" {
-		fmt.Fprintln(out, "  "+r.Error)
-	}
 }

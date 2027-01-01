@@ -141,9 +141,11 @@ sizes are specific to the fixtures.
 
 Each stage runs in its own process with one warm-up and seven timed samples.
 `BENCHMARK` lines report the median in nanoseconds, peak process RSS in bytes,
-path count, payload bytes and raw and gzipped inventory sizes. RSS includes
-test input loading. The write timings exclude package authentication and
+path count, payload bytes and raw and gzipped inventory sizes. Linux reads each worker's own
+[peak RSS](https://docs.kernel.org/filesystems/proc.html) from `VmHWM`.
+The peak includes test input loading. The write timings exclude package authentication and
 planning. The harness requires identical tar bytes with and without recording.
+For the real image, the measured inventory must match the exported sidecar.
 Independent verification includes reading and decompressing the layer,
 checking entries and encoding and compressing the inventory. Timings vary by
 runner and do not gate correctness.

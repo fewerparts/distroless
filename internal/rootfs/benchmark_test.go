@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -66,6 +67,15 @@ func TestInventoryBenchmark(t *testing.T) {
 		if checked.Digest != inventory.Hash(verified.Data) {
 			t.Fatal("benchmark inventory changed")
 		}
+		if name == "static" {
+			existing, err := os.ReadFile(filepath.Join(benchmarkDir(t), runtime.GOARCH+".inventory.jsonl.gz"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := verified.Compare(existing); err != nil {
+				t.Fatal(err)
+			}
+		}
 		data, err := json.Marshal(map[string]any{
 			"platform": header.Platform, "fixture": name, "samples": 7, "stats": verified.Stats,
 			"plain": plain, "record": recorded, "verify": checked, "overhead_ns": recorded.MedianNS - plain.MedianNS,
@@ -95,16 +105,16 @@ func subprocess(t *testing.T, stage string, input benchmarkInput) measurement {
 	}
 	var result struct {
 		NS     int64
+		Peak   int64
 		Digest string
 	}
 	if err := json.NewDecoder(bytes.NewReader(output)).Decode(&result); err != nil {
 		t.Fatal(err)
 	}
-	peak := cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss
-	if runtime.GOOS == "linux" {
-		peak *= 1024
+	if result.NS <= 0 || result.Peak <= 0 || result.Digest == "" {
+		t.Fatalf("incomplete benchmark %s: %+v", stage, result)
 	}
-	return measurement{result.NS, peak, result.Digest}
+	return measurement{result.NS, result.Peak, result.Digest}
 }
 
 func measure(t *testing.T, stage string) {
@@ -141,9 +151,45 @@ func measure(t *testing.T, stage string) {
 		}
 	}
 	slices.Sort(times)
-	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"NS": times[len(times)/2], "Digest": inventory.Hash(raw)}); err != nil {
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"NS": times[len(times)/2], "Peak": peakRSS(t), "Digest": inventory.Hash(raw)}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func peakRSS(t *testing.T) int64 {
+	if runtime.GOOS == "linux" {
+		// wait4 can include the parent process's RSS from before exec.
+		data, err := os.ReadFile("/proc/self/status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.SplitSeq(string(data), "\n") {
+			if rest, ok := strings.CutPrefix(line, "VmHWM:"); ok {
+				var kib int64
+				if _, err := fmt.Sscanf(rest, "%d kB", &kib); err != nil {
+					t.Fatal(err)
+				}
+				return kib * 1024
+			}
+		}
+		t.Fatal("missing VmHWM in /proc/self/status")
+	}
+	var usage syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
+		t.Fatal(err)
+	}
+	return usage.Maxrss
+}
+
+func benchmarkDir(t *testing.T) string {
+	platform := os.Getenv("PLATFORM")
+	if platform == "" {
+		return "out/static"
+	}
+	if platform != "linux/"+runtime.GOARCH {
+		t.Fatalf("benchmark requires the native platform linux/%s, got %s", runtime.GOARCH, platform)
+	}
+	return "out/static-" + runtime.GOARCH
 }
 
 func fixture(t *testing.T, name string) (tree, inventory.Header, inventory.Layer) {
@@ -169,11 +215,7 @@ func fixture(t *testing.T, name string) (tree, inventory.Header, inventory.Layer
 		if err != nil {
 			t.Fatal(err)
 		}
-		dir := "out/static"
-		if os.Getenv("PLATFORM") != "" {
-			dir += "-" + runtime.GOARCH
-		}
-		data, err := os.ReadFile(filepath.Join(dir, "oci.tar"))
+		data, err := os.ReadFile(filepath.Join(benchmarkDir(t), "oci.tar"))
 		if err != nil {
 			t.Fatal(err)
 		}

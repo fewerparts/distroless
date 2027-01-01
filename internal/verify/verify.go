@@ -75,7 +75,7 @@ func Run(ctx context.Context, opts Options, recipe recipe.Recipe, raw []byte, lo
 	for _, platform := range recipe.Platforms {
 		if opts.Platform == "" || opts.Platform == platform {
 			r.Platforms = append(r.Platforms, Platform{Subject: candidate.Platform{Platform: platform}, Checks: map[string]string{
-				"inputs": "pending", "inventory": "pending", "size": "pending", "scanner_coverage": "pending", "runtime": "pending", "reproducibility": "pending",
+				"inputs": "pending", "archive": "pending", "inventory": "pending", "size": "pending", "scanner_coverage": "pending", "runtime": "pending", "reproducibility": "pending",
 			}})
 		}
 	}
@@ -102,9 +102,9 @@ func (r *Report) run(ctx context.Context, opts Options, recipe recipe.Recipe, ra
 		return err
 	}
 	in := candidate.Inputs{Recipe: raw, Targets: targets}
-	c, err := candidate.Inspect(in, opts.Dir)
+	c, err := candidate.InspectArchive(in, opts.Dir)
 	for i := range r.Platforms {
-		r.Platforms[i].check("inventory", err)
+		r.Platforms[i].check("archive", err)
 	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -112,9 +112,8 @@ func (r *Report) run(ctx context.Context, opts Options, recipe recipe.Recipe, ra
 		}
 		return fmt.Errorf("inspect %s/oci.tar: %w", opts.Dir, err)
 	}
-	r.Index = c.Summary.Index
-	for i, p := range c.Summary.Platforms {
-		r.Platforms[i].Subject = p
+	if err := r.checkInventories(c, opts.Dir); err != nil {
+		return err
 	}
 	if opts.Command == "verify" {
 		limits, err := budgets(filepath.Join("policy", recipe.Name+".toml"))
@@ -199,6 +198,19 @@ func (r *Report) run(ctx context.Context, opts Options, recipe recipe.Recipe, ra
 		r.Platforms[i].check("reproducibility", nil)
 	}
 	return nil
+}
+
+func (r *Report) checkInventories(c *candidate.Candidate, dir string) error {
+	r.Index = c.Summary.Index
+	var failures []error
+	for i, subject := range c.Summary.Platforms {
+		p := &r.Platforms[i]
+		p.Subject = subject
+		if err := p.check("inventory", c.CheckInventory(dir, i)); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func reproduces(want, got *candidate.Candidate, i int) error {

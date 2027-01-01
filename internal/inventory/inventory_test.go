@@ -87,3 +87,30 @@ func TestVerifyChecksEachLayerBeforeApplyingLaterChanges(t *testing.T) {
 		t.Fatalf("accepted deletion: %v", err)
 	}
 }
+
+func TestInventoryReportsMissingGeneratorInput(t *testing.T) {
+	header := Header{Format: 1, Platform: "linux/arm64"}
+	file := testEntry{header: tar.Header{Name: "bundle", Mode: 0o644, Typeflag: tar.TypeReg}, content: "ca"}
+	entry := Entry{Path: "/bundle", Type: "file", Mode: 0o644, Size: 2, SHA256: Hash([]byte("ca")), Origin: Origin{
+		Generator: "ca-bundle", Inputs: []Input{{Path: "/cert.crt", SHA256: Hash([]byte("ca"))}},
+	}}
+	makeResult := func() Result {
+		got, err := Verify(header, []Layer{layer(t, []testEntry{file}, []Entry{entry})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	expected := makeResult()
+	if err := expected.Compare(expected.Data); err != nil {
+		t.Fatal(err)
+	}
+	entry.Origin.Inputs = nil
+	if err := expected.Compare(makeResult().Data); err == nil || !strings.Contains(err.Error(), "/bundle") {
+		t.Fatalf("missing generator input: %v", err)
+	}
+	header.Platform = "linux/amd64"
+	if err := expected.Compare(makeResult().Data); err == nil || !strings.Contains(err.Error(), "header") {
+		t.Fatalf("wrong platform: %v", err)
+	}
+}
