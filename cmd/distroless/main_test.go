@@ -42,6 +42,11 @@ func TestCLI(t *testing.T) {
 		{"no build overrides", []string{"build", "-context", "docker-image://debian:13"}, 2, "flag provided but not defined"},
 		{"bad inspect recipe", []string{"inspect", bad}, 1, bad},
 		{"tools command", []string{"tools", path}, 2, "Usage:"},
+		{"scan tools command", []string{"scan-tools", path}, 2, "Usage:"},
+		{"scan recipe", []string{"scan", bad}, 1, bad},
+		{"verify unsupported platform", []string{"verify", "-platform", "linux/riscv64", path}, 1, "unsupported platform"},
+		{"compare cannot override reference", []string{"compare", "-image", "foo"}, 2, "flag provided but not defined"},
+		{"compare cannot run offline", []string{"compare", "-offline"}, 1, "requires network access"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer

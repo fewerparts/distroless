@@ -12,8 +12,11 @@ import (
 
 	"github.com/fewerparts/distroless/internal/builder"
 	"github.com/fewerparts/distroless/internal/candidate"
+	"github.com/fewerparts/distroless/internal/comparison"
 	"github.com/fewerparts/distroless/internal/debian"
 	"github.com/fewerparts/distroless/internal/recipe"
+	"github.com/fewerparts/distroless/internal/scan"
+	"github.com/fewerparts/distroless/internal/verify"
 )
 
 const usage = `Usage: distroless validate [-platform TARGET] [recipe.toml]
@@ -23,12 +26,18 @@ const usage = `Usage: distroless validate [-platform TARGET] [recipe.toml]
        distroless tools [-offline]
        distroless build [-offline] [-platform TARGET] [-out DIR] [recipe.toml]
        distroless inspect [-offline] [-platform TARGET] [-out DIR] [recipe.toml]
+       distroless scan-tools [-offline]
+       distroless scan [-offline] [-platform TARGET] [-out DIR] [recipe.toml]
+       distroless verify [-offline] [-platform TARGET] [-out DIR] [-baseline DIR] [recipe.toml]
+       distroless compare
 
 Defaults to images/static.toml and both linux/amd64 and linux/arm64.
 Validate checks the recipe locally. Lock updates both locks together,
 using yesterday at midnight UTC by default. Lock -check reproduces the
 reviewed locks without writing them. Fetch also verifies the .deb files.
-Use -offline to require previously cached Debian inputs.
+Scan and verify an existing build. Verify runs its native target and two clean rebuilds.
+Use -offline to require staged tools, scanner data and Debian inputs.
+Compare independently tests the pinned reference on the host architecture.
 `
 
 func main() {
@@ -41,8 +50,9 @@ func run(args []string, out, errOut io.Writer) int {
 		return 0
 	}
 	command := args[0]
-	imageCommand := command == "build" || command == "inspect"
-	if !imageCommand && command != "tools" && command != "validate" && command != "lock" && command != "fetch" {
+	imageCommand := command == "build" || command == "inspect" || command == "scan" || command == "verify"
+	standalone := command == "tools" || command == "scan-tools" || command == "compare"
+	if !imageCommand && !standalone && command != "validate" && command != "lock" && command != "fetch" {
 		fmt.Fprintf(errOut, "unknown command %q\n%s", args[0], usage)
 		return 2
 	}
@@ -52,7 +62,13 @@ func run(args []string, out, errOut io.Writer) int {
 	flags.Usage = func() { fmt.Fprint(errOut, usage) }
 	platform := flags.String("platform", "", "target Linux platform")
 	var check, offline bool
-	var snapshot, dir string
+	var snapshot, dir, baseline, against string
+	if command == "compare" {
+		flags.StringVar(&against, "against", "out/static/verification.json", "candidate verification report")
+	}
+	if command == "verify" {
+		flags.StringVar(&baseline, "baseline", "", "previous verified output directory for changes")
+	}
 	if imageCommand {
 		flags.StringVar(&dir, "out", "", "directory for OCI archive and evidence")
 	}
@@ -61,20 +77,37 @@ func run(args []string, out, errOut io.Writer) int {
 		flags.StringVar(&snapshot, "snapshot", "", "UTC Debian snapshot timestamp")
 	}
 	if command != "validate" {
-		flags.BoolVar(&offline, "offline", false, "require cached Debian inputs")
+		flags.BoolVar(&offline, "offline", false, "require staged inputs")
 	}
 	if err := flags.Parse(args[1:]); err == flag.ErrHelp {
 		return 0
 	} else if err != nil {
 		return 2
 	}
-	if flags.NArg() > 1 || (command == "tools" && (flags.NArg() != 0 || *platform != "")) {
+	if flags.NArg() > 1 || (standalone && (flags.NArg() != 0 || *platform != "")) {
 		flags.Usage()
 		return 2
 	}
 	ctx := context.Background()
-	if command == "tools" {
-		if err := builder.Prepare(ctx, offline, out); err != nil {
+	if standalone {
+		var err error
+		switch command {
+		case "tools":
+			err = builder.Prepare(ctx, offline, out)
+		case "scan-tools":
+			var tools *scan.Tools
+			tools, err = scan.Open(ctx, offline, out)
+			if err == nil {
+				tools.Close()
+			}
+		case "compare":
+			if offline {
+				fmt.Fprintln(errOut, "compare requires network access to the pinned reference")
+				return 1
+			}
+			err = comparison.Run(ctx, against, out)
+		}
+		if err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1
 		}
@@ -124,7 +157,7 @@ func run(args []string, out, errOut io.Writer) int {
 	case "fetch":
 		err = debian.Verify(r, *platform, offline, true, out)
 	default:
-		err = runImage(ctx, command, r, raw, *platform, dir, offline, out)
+		err = runImage(ctx, r, raw, verify.Options{Command: command, Platform: *platform, Dir: dir, Baseline: baseline, Offline: offline}, out)
 	}
 	if err != nil {
 		fmt.Fprintf(errOut, "%s: %v\n", path, err)
@@ -133,19 +166,24 @@ func run(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
-func runImage(ctx context.Context, command string, r recipe.Recipe, raw []byte, platform, dir string, offline bool, out io.Writer) error {
+func runImage(ctx context.Context, r recipe.Recipe, raw []byte, opts verify.Options, out io.Writer) error {
+	platform, dir, offline := opts.Platform, opts.Dir, opts.Offline
 	if dir == "" {
 		dir = "out/" + r.Name
 		if platform != "" {
 			dir += "-" + strings.TrimPrefix(platform, "linux/")
 		}
 	}
+	if opts.Command == "scan" || opts.Command == "verify" {
+		opts.Dir = dir
+		return verify.Run(ctx, opts, r, raw, out)
+	}
 	targets, err := debian.Inputs(r, platform, offline, out)
 	if err != nil {
 		return err
 	}
 	in := candidate.Inputs{Recipe: raw, Targets: targets}
-	if command == "build" {
+	if opts.Command == "build" {
 		_, err = candidate.Build(ctx, in, offline, dir, out)
 		return err
 	}

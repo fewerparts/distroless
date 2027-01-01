@@ -1,7 +1,6 @@
 package candidate
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -112,6 +111,19 @@ func expect(raw []byte, t debian.Target, entries []inventory.Entry) oci.Expected
 }
 
 func Inspect(in Inputs, dir string) (*Candidate, error) {
+	c, err := InspectArchive(in, dir)
+	if err != nil {
+		return nil, err
+	}
+	for i, p := range c.Summary.Platforms {
+		if err := c.CheckInventory(dir, i); err != nil {
+			return nil, fmt.Errorf("%s %s: %w", p.Platform, p.Manifest, err)
+		}
+	}
+	return c, nil
+}
+
+func InspectArchive(in Inputs, dir string) (*Candidate, error) {
 	var expected []oci.Expected
 	for _, t := range in.Targets {
 		a, err := rootfs.Assemble(rootfs.Request{Recipe: in.Recipe, Target: t})
@@ -124,20 +136,20 @@ func Inspect(in Inputs, dir string) (*Candidate, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := verify(raw, expected)
+	return verify(raw, expected)
+}
+
+func (c *Candidate) CheckInventory(dir string, i int) error {
+	img := c.Images[i]
+	path := filepath.Join(dir, img.Config.Architecture+".inventory.jsonl.gz")
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for _, img := range c.Images {
-		data, err := os.ReadFile(filepath.Join(dir, img.Config.Architecture+".inventory.jsonl.gz"))
-		if err != nil {
-			return nil, err
-		}
-		if !bytes.Equal(data, img.Inventory.Data) {
-			return nil, fmt.Errorf("linux/%s %s: inventory differs from verified package and generator inputs", img.Config.Architecture, img.Descriptor.Digest)
-		}
+	if err := img.Inventory.Compare(data); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
 	}
-	return c, nil
+	return nil
 }
 
 func verify(raw []byte, expected []oci.Expected) (*Candidate, error) {

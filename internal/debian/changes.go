@@ -25,7 +25,7 @@ func reportChanges(out io.Writer, image string, before, after lock) {
 			continue
 		}
 		changed = true
-		fmt.Fprintf(out, "  %s: %s\n", name, describeChange(a, b))
+		fmt.Fprintf(out, "  %s: %s\n", name, DescribeChange(a, b))
 	}
 	if changed {
 		fmt.Fprintf(out, "  affected image: %s (linux/%s)\n", image, after.Architecture)
@@ -34,7 +34,7 @@ func reportChanges(out io.Writer, image string, before, after lock) {
 	}
 }
 
-func describeChange(a, b Package) string {
+func DescribeChange(a, b Package) string {
 	if a.Name == "" {
 		return "added " + b.Version
 	}

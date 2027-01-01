@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
@@ -175,4 +176,36 @@ func checkLayer(l Layer) ([]Entry, int64, error) {
 		return nil, 0, errors.New("uncompressed layer digest mismatch")
 	}
 	return ordered, maxLayer + 1 - limited.N, nil
+}
+
+func (r Result) Compare(data []byte) error {
+	if bytes.Equal(data, r.Data) {
+		return nil
+	}
+	return fmt.Errorf("%s: inventory differs from verified package and generator inputs, expected sha256:%s, got sha256:%s", r.difference(data), Hash(r.Data), Hash(data))
+}
+
+func (r Result) difference(data []byte) string {
+	got, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return "invalid gzip header"
+	}
+	defer got.Close()
+	want, err := gzip.NewReader(bytes.NewReader(r.Data))
+	if err != nil {
+		return "invalid expected inventory"
+	}
+	defer want.Close()
+	a, b := bufio.NewScanner(want), bufio.NewScanner(io.LimitReader(got, int64(r.Stats.Inventory)+1))
+	a.Buffer(nil, 2<<20)
+	b.Buffer(nil, 2<<20)
+	if !a.Scan() || !b.Scan() || !bytes.Equal(a.Bytes(), b.Bytes()) {
+		return "header"
+	}
+	for _, record := range r.Records {
+		if !a.Scan() || !b.Scan() || !bytes.Equal(a.Bytes(), b.Bytes()) {
+			return record.Path
+		}
+	}
+	return "compressed inventory"
 }

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/fewerparts/distroless/internal/debian"
@@ -99,6 +100,18 @@ func TestMetadataAndOrdering(t *testing.T) {
 	for _, e := range first.Entries {
 		if e.Path == "/etc/mime.types" && (e.SHA256 != inventory.Hash(data) || e.Origin.SHA256 != e.SHA256 || e.Origin.Package.ArchiveSHA256 != pkg.SHA256) {
 			t.Fatalf("bad package provenance: %+v", e)
+		}
+	}
+}
+
+func TestMissingGeneratorInputs(t *testing.T) {
+	for _, spec := range []recipe.Entry{
+		{Path: "/etc/localtime", Generator: "localtime", Inputs: []string{"tzdata:/usr/share/zoneinfo/Etc/UTC"}},
+		{Path: "/etc/ssl/certs/ca-certificates.crt", Generator: "ca-bundle"},
+	} {
+		err := (tree{}).generate(recipe.Recipe{Files: []recipe.Entry{spec}}, nil)
+		if err == nil || !strings.Contains(err.Error(), "generator input") {
+			t.Errorf("%s: expected missing inputs error, got %v", spec.Generator, err)
 		}
 	}
 }

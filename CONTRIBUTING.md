@@ -18,17 +18,25 @@ the host CPU architecture. See [building static](build/README.md).
 | `make validate` | Validate `images/static.toml` for both platforms |
 | `make test` | Run Go tests, including offline Debian fixtures |
 | `make lint` | Check gofmt, module consistency, and go vet |
-| `make check` | Run validation, tests, lint, verified fetch, offline build and independent inspection |
+| `make check` | Run the native CI sequence, including two clean rebuilds, benchmarks and reference checks |
 | `make tools` | Stage pinned BuildKit and Buildx binaries |
 | `make build` | Export a local scratch OCI archive and file inventories |
 | `make inspect` | Reconstruct expectations and check the archive against the inventories |
+| `make scan-tools` | Stage pinned Trivy and Syft binaries and refresh the vulnerability database |
+| `make scan` | Inspect and scan an existing candidate and reconcile Debian packages |
+| `make verify` | Inspect, scan, enforce size limits, test the native runtime and check reproducibility |
+| `make benchmark` | Measure inventory recording and verification separately |
+| `make compare` | Repeat the native fixture and scan on the pinned reference after verification |
 | `make check-locks` | Reproduce the selected locks from authenticated metadata without fetching archives |
 | `make fetch` | Check locks, then verify and cache the exact archives and inspect their payloads |
 | `make lock` | Refresh both locks together and show changes for review |
 
-`make check` needs access to Debian Snapshot and GitHub on the first run. After the
-cache is populated, use `make check OFFLINE=1`. For a quick local check
-without any Debian downloads, use `make validate test lint`.
+`make check` needs access to Debian Snapshot, GitHub, the Trivy database and
+the pinned reference registry on the first run. After staging the inputs,
+`make check OFFLINE=1` leaves the separate comparison pending. See the
+[verification guide](docs/verification.md) for outputs, resource requirements
+and the baseline option. For a quick check without Docker or Debian downloads,
+use `make validate test lint`.
 
 Run `go fmt ./...` to apply formatting. Run `go mod tidy` after changing
 dependencies and review the module diff. The CLI uses paths relative to the
